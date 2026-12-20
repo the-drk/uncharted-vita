@@ -35,6 +35,7 @@ toolchain and the riskiest assumptions (loading generated code, guest-memory fau
 |---|---|
 | `docs/ARCHITECTURE.md` | how the pieces fit, what changes from abyssport, open risks |
 | `docs/ROADMAP.md` | milestones, each with a test that passes on the console |
+| `docs/WORK_PLAN.md` | detailed workstreams, tasks, dependencies and test packages |
 | `docs/LEGAL.md` | what is and is not in the repository and the package |
 | `UPSTREAMS.md` | the exact upstream commits this work is based on |
 | `scripts/fetch-upstreams.sh` | fetches the upstreams at those commits into `upstream/` (git-ignored) |

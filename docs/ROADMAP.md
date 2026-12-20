@@ -1,6 +1,7 @@
 # Roadmap
 
 Each milestone ends with something that is checked on a real PS4, not just built.
+The detailed tasks, sizes and dependencies are in [WORK_PLAN.md](WORK_PLAN.md).
 
 ## M0: toolchain and the two riskiest spikes
 
