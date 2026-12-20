@@ -78,7 +78,7 @@ jobs:
           if ! cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
-            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" \\
+            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" \
             -DUV_COMPILE_B2_PROBE=ON > configure.log 2>&1; then
             grep -E "Error|error" -A4 configure.log | head -120
             exit 1
