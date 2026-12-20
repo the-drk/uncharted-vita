@@ -8,4 +8,4 @@
 #
 # EPOCH: bump to force a fresh copy of the SDK (a refresh of the image, or a suspected bad cache).
 IMAGE=xfangfang/pacbrew:latest
-EPOCH=1
+EPOCH=2
