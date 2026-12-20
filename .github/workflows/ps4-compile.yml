@@ -67,7 +67,7 @@ jobs:
       - name: Compile the runtime (every error is kept)
         run: |
           set +e
-          ninja -C build -k 0 uncharted_vita > build.log 2>&1
+          ninja -C build -k 0 uv_runtime > build.log 2>&1
           rc=$?
           set -e
           # Link errors (ld.lld) are kept apart: the compile is the check; linking needs the frontend and the sysroot.

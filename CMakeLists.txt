@@ -54,12 +54,19 @@ if(NOT UV_SDL3_INCLUDE)
     message(WARNING "uncharted-vita: UV_SDL3_INCLUDE is not set; the runtime's SDL includes will not be found")
 endif()
 
-add_executable(uncharted_vita ${UV_SOURCES})
-target_include_directories(uncharted_vita PRIVATE
+# The runtime as objects: the compile check builds this (task B4). The app (link, eboot, Mesa and the sysroot) is
+# built only when UV_BUILD_APP is on, once the frontend and the PS4 sysroot exist.
+add_library(uv_runtime OBJECT ${UV_SOURCES})
+target_include_directories(uv_runtime PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}                       # third_party/... includes
     src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
     ${UV_SDL3_INCLUDE})
-target_compile_options(uncharted_vita PRIVATE -ffp-contract=off -march=btver2)
-target_compile_definitions(uncharted_vita PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
-ps4_kit_link_mesa(uncharted_vita)
-ps4_kit_app(uncharted_vita)
+target_compile_options(uv_runtime PRIVATE -ffp-contract=off -march=btver2)
+target_compile_definitions(uv_runtime PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
+
+option(UV_BUILD_APP "Link the app (needs the PS4 sysroot, Mesa and the frontend)" OFF)
+if(UV_BUILD_APP)
+    add_executable(uncharted_vita $<TARGET_OBJECTS:uv_runtime>)
+    ps4_kit_link_mesa(uncharted_vita)
+    ps4_kit_app(uncharted_vita)
+endif()
