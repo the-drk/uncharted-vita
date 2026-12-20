@@ -1,6 +1,13 @@
-# Paths under the imported tree that are never copied (relative to upstream/abyssport). One per line.
-src/launcher
-src/ui
+# Paths never copied from upstream/abyssport (relative to its root). One per line.
+# Windows launcher implementations: replaced by the build script. Headers stay: the runtime uses game_texts.h.
+src/launcher/launcher.cpp
+src/launcher/launcher_in_game.cpp
+# Windows frontend implementations: replaced by the PS4 frontend (ps4/). Their headers under src/ui/ stay: the
+# runtime includes them for declarations (overlay.h, keycap.h, menunav.h, ui_theme.h).
+src/ui/window.c
+src/ui/overlay.cpp
+src/ui/keycap.c
+# Windows platform implementation and compatibility layer.
 src/platform/platform_win32.c
 src/platform/win32_compat.c
 src/platform/win32_compat.h

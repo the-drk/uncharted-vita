@@ -45,8 +45,18 @@ else()
     message(STATUS "uncharted-vita: no generated game found under ${UV_RECOMP_DIR}; building without it")
 endif()
 
+# SDL3 headers (pinned in UPSTREAMS.md; CI downloads and checks them). The runtime uses SDL's GPU, timer and
+# filesystem headers; the PS4 frontend will also use SDL's input and audio.
+set(UV_SDL3_INCLUDE "" CACHE PATH "Directory holding SDL3/SDL.h (SDL 3.4.20 include/)")
+if(NOT UV_SDL3_INCLUDE)
+    message(WARNING "uncharted-vita: UV_SDL3_INCLUDE is not set; the runtime's SDL includes will not be found")
+endif()
+
 add_executable(uncharted_vita ${UV_SOURCES})
-target_include_directories(uncharted_vita PRIVATE src src/recomp)
+target_include_directories(uncharted_vita PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}                       # third_party/... includes
+    src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
+    ${UV_SDL3_INCLUDE})
 target_compile_options(uncharted_vita PRIVATE -ffp-contract=off -march=btver2)
 target_compile_definitions(uncharted_vita PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
 ps4_kit_link_mesa(uncharted_vita)

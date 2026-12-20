@@ -1,8 +1,5 @@
-# Provides the OpenOrbis SDK (PacBrew) to the build jobs: copied out of the image in ps4/toolchain.pin once, cached,
-# and restored on every later run. Other workflows call it by restoring the same cache key, or run it first.
-#
-# The cache key is the runner, the epoch and the hash of ps4/toolchain.pin. Changing the image or the epoch makes a
-# new key, so an old cache is never reused for a new SDK. There is no partial fallback: a miss copies the image again.
+# Checks the OpenOrbis SDK can be provided (cache, or a copy from the pinned image) and is complete. The same action
+# serves every build job (.github/actions/openorbis).
 name: PS4 toolchain
 
 on:
@@ -10,10 +7,12 @@ on:
     paths:
       - "ps4/toolchain.pin"
       - ".github/workflows/ps4-toolchain.yml"
+      - ".github/actions/openorbis/**"
   pull_request:
     paths:
       - "ps4/toolchain.pin"
       - ".github/workflows/ps4-toolchain.yml"
+      - ".github/actions/openorbis/**"
   workflow_dispatch:
 
 permissions:
@@ -27,59 +26,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Read the pin
-        id: pin
-        run: |
-          set -eu
-          . ps4/toolchain.pin
-          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
-          echo "key=openorbis-v${EPOCH}-${RUNNER_OS}-${RUNNER_ARCH}-$(sha256sum ps4/toolchain.pin | cut -c1-16)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the OpenOrbis SDK
-        id: sdk-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/pacbrew-cache
-          key: ${{ steps.pin.outputs.key }}
-
-      - name: Copy the OpenOrbis SDK out of the image
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        env:
-          IMAGE: ${{ steps.pin.outputs.image }}
-        run: |
-          set -eu
-          docker pull "$IMAGE" >/dev/null
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
-          echo "image digest: ${digest}" >> "$GITHUB_STEP_SUMMARY"
-          echo "image digest: ${digest}"
-          id=$(docker create "$IMAGE" true)
-          rm -rf "$HOME/pacbrew-cache"
-          docker cp "$id:/opt/pacbrew" "$HOME/pacbrew-cache"
-          docker rm "$id"
-          sudo chown -R "$(id -u):$(id -g)" "$HOME/pacbrew-cache"
-
-      - name: Check the SDK is complete
-        run: |
-          set -eu
-          sdk="$HOME/pacbrew-cache/ps4/openorbis"
-          test -d "$sdk" || { echo "no OpenOrbis under $sdk" >&2; exit 1; }
-          clang_bin=$(find "$sdk" -type f \( -name 'clang' -o -name 'clang-*' \) -perm -u+x | head -1)
-          test -n "$clang_bin" || { echo "no clang in the SDK" >&2; exit 1; }
-          echo "OpenOrbis: $sdk"
-          find "$sdk" -maxdepth 2 -name 'libc.a' -o -maxdepth 2 -name 'crt1.o' | head -5
-          du -sh "$sdk"
-
-      - name: Save the OpenOrbis SDK
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/pacbrew-cache
-          key: ${{ steps.pin.outputs.key }}
-
-      - name: Make the SDK available at /opt/pacbrew for the build
-        run: |
-          sudo mkdir -p /opt
-          sudo ln -sfn "$HOME/pacbrew-cache" /opt/pacbrew
-          echo "SDK ready at /opt/pacbrew" >> "$GITHUB_STEP_SUMMARY"
-          echo "cache key: ${{ steps.pin.outputs.key }}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/openorbis
+      - run: echo "SDK ready at /opt/pacbrew" >> "$GITHUB_STEP_SUMMARY"

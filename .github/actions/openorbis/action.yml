@@ -1,0 +1,69 @@
+# Makes the OpenOrbis SDK (PacBrew) available at /opt/pacbrew, from a cache when one exists.
+#
+# The caller checks out this repository first: the pin is read from ps4/toolchain.pin. The cache key is the runner,
+# the epoch and a hash of the pin, so a changed image or epoch never reuses an old SDK. A miss copies the SDK out
+# of the pinned image once and saves it. There is no partial fallback key.
+name: OpenOrbis SDK
+description: Restore (or copy once and save) the OpenOrbis SDK and link it at /opt/pacbrew.
+outputs:
+  cache-hit:
+    description: "true when the SDK came from the cache"
+    value: ${{ steps.sdk-cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Read the pin
+      id: pin
+      shell: bash
+      run: |
+        set -eu
+        . ps4/toolchain.pin
+        echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+        echo "key=openorbis-v${EPOCH}-${RUNNER_OS}-${RUNNER_ARCH}-$(sha256sum ps4/toolchain.pin | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the OpenOrbis SDK
+      id: sdk-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/pacbrew-cache
+        key: ${{ steps.pin.outputs.key }}
+
+    - name: Copy the OpenOrbis SDK out of the image
+      if: steps.sdk-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        IMAGE: ${{ steps.pin.outputs.image }}
+      run: |
+        set -eu
+        docker pull "$IMAGE" >/dev/null
+        digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+        echo "image digest: ${digest}" >> "$GITHUB_STEP_SUMMARY"
+        id=$(docker create "$IMAGE" true)
+        rm -rf "$HOME/pacbrew-cache"
+        docker cp "$id:/opt/pacbrew" "$HOME/pacbrew-cache"
+        docker rm "$id"
+        sudo chown -R "$(id -u):$(id -g)" "$HOME/pacbrew-cache"
+
+    - name: Check the SDK is complete
+      shell: bash
+      run: |
+        set -eu
+        sdk="$HOME/pacbrew-cache/ps4/openorbis"
+        test -d "$sdk" || { echo "no OpenOrbis under $sdk" >&2; exit 1; }
+        clang_bin=$(find "$sdk" -type f \( -name 'clang' -o -name 'clang-*' \) -perm -u+x | head -1)
+        test -n "$clang_bin" || { echo "no clang in the SDK" >&2; exit 1; }
+        test -f "$sdk/lib/libc.a" || { echo "no libc.a in the SDK" >&2; exit 1; }
+        echo "OpenOrbis: $sdk"
+
+    - name: Save the OpenOrbis SDK
+      if: steps.sdk-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/pacbrew-cache
+        key: ${{ steps.pin.outputs.key }}
+
+    - name: Link the SDK at /opt/pacbrew
+      shell: bash
+      run: |
+        sudo mkdir -p /opt
+        sudo ln -sfn "$HOME/pacbrew-cache" /opt/pacbrew

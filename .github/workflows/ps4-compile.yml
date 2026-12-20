@@ -1,0 +1,88 @@
+# Compiles the imported abyssport runtime for the PS4 with the OpenOrbis toolchain (task B4). Compile-only: the
+# link needs the PS4 sysroot (libc++, Mesa) and the frontend, which come later. Every compile error is listed in the
+# step summary, and the job fails while any remain, so the list is the work to do.
+name: PS4 compile check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch the pinned upstreams
+        run: scripts/fetch-upstreams.sh
+
+      - name: Import abyssport at the pinned commit
+        run: scripts/import-abyssport.sh
+
+      - name: SDL 3.4.20 headers (checked against the pin)
+        run: |
+          set -eu
+          url="https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz"
+          want="f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f"
+          mkdir -p "$RUNNER_TEMP/sdl3"
+          curl --fail --location --retry 5 --retry-all-errors --output "$RUNNER_TEMP/sdl3/sdl3.tgz" "$url"
+          echo "${want}  $RUNNER_TEMP/sdl3/sdl3.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/sdl3/sdl3.tgz" -C "$RUNNER_TEMP/sdl3"
+          echo "UV_SDL3_INCLUDE=$RUNNER_TEMP/sdl3/SDL3-3.4.20/include" >> "$GITHUB_ENV"
+
+      - name: Host tools (clang 21, lld, cmake, ninja)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-21 lld-21 llvm-21 ninja-build cmake || {
+            wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+            sudo bash llvm.sh 21
+            sudo apt-get install -y -qq lld-21 llvm-21 ninja-build cmake
+          }
+
+      - name: OpenOrbis SDK
+        uses: ./.github/actions/openorbis
+
+      - name: Configure for the PS4
+        env:
+          OPENORBIS: /opt/pacbrew/ps4/openorbis
+          PS4_SYSROOT: ${{ runner.temp }}/ps4-sysroot
+        run: |
+          set -eu
+          mkdir -p "$PS4_SYSROOT/lib"
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
+            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" 2>&1 | tee configure.log
+
+      - name: Compile the runtime (every error is kept)
+        run: |
+          set +e
+          ninja -C build -k 0 uncharted_vita > build.log 2>&1
+          rc=$?
+          set -e
+          errors=$(grep -c "error:" build.log || true)
+          {
+            echo "## PS4 compile check"
+            echo "errors: ${errors}"
+            echo
+            echo '```'
+            grep "error:" build.log | sed 's#^.*/src/#src/#' | sort | uniq -c | sort -nr | head -200
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep "error:" build.log | head -300 || true
+          exit $rc
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ps4-compile-logs
+          path: |
+            configure.log
+            build.log
