@@ -16,6 +16,8 @@
 #define THREADS 8
 
 static volatile unsigned g_hook_calls;
+static volatile unsigned g_ready;
+static volatile unsigned g_go;
 static void *g_probe_base;
 
 static int make_writable(void *address) {
@@ -30,6 +32,8 @@ static int make_writable(void *address) {
 
 static void *touch_same_chunk(void *arg) {
     uintptr_t index = (uintptr_t)arg;
+    __atomic_add_fetch(&g_ready, 1u, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&g_go, __ATOMIC_ACQUIRE)) { }
     volatile uint8_t *p = (volatile uint8_t *)g_probe_base + 0x20000u + index;
     *p = (uint8_t)(0x40u + index);
     return NULL;
@@ -63,6 +67,10 @@ int main(void) {
             break;
         }
         ++created;
+    }
+    if (created == THREADS) {
+        while (__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) != THREADS) { }
+        __atomic_store_n(&g_go, 1u, __ATOMIC_RELEASE);
     }
     for (int i = 0; i < created; ++i) pthread_join(workers[i], NULL);
     int concurrent_ok = created == THREADS;
