@@ -9,7 +9,7 @@
 cmake_minimum_required(VERSION 3.20)
 # C and assembly only for now: the runtime is C. C++ (the PS4 frontend) comes back with the libc++ sysroot, which the
 # CI check does not build yet; CMake would link a C++ test program against it.
-project(uncharted_vita C CXX ASM)
+project(uncharted_vita C ASM)
 
 # The PS4 toolchain, runtime and packaging come from ps4-kit (pinned in UPSTREAMS.md, fetched into upstream/).
 set(PS4_KIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/upstream/ps4-kit" CACHE PATH "ps4-kit checkout")
