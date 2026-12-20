@@ -17,8 +17,8 @@ The Windows `PlatCrashFn` callback is not called from the Orbis signal context. 
 
 ## Not yet proven
 
-- CI must compile this implementation against the pinned OpenOrbis headers.
-- The Orbis signal ABI offsets, previous-handler forwarding, and actual kernel delivery must be tested on a real console.
+- CI compiles the implementation against the pinned OpenOrbis headers. A host-side synthetic test checks the signal action offsets, constants, and `si_addr` extraction; this does not exercise kernel delivery.
+- Previous-handler forwarding and actual kernel delivery must be tested on a real console.
 - A console test must prove: first-touch read and write, zero-fill, concurrent first touches to one chunk, hook handling of a read-only page, and chaining of an unrelated fault to the crash logger.
 - B5 still needs to confirm the 16 KiB protection granularity against the console's actual behaviour.
 
