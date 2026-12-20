@@ -266,11 +266,22 @@ uint64_t plat_now_us(void) {
     return secs * 1000000u + rest * 1000000u / freq;
 }
 
+/* ps4-kit's getentropy() reads the kernel's arandom sysctl (no system module needed) and falls back to
+   /dev/urandom; it takes at most 256 bytes per call. */
+int getentropy(void *buffer, size_t length);
+
 void plat_random(void *buf, size_t n) {
-    /* B3: replace with a kernel random source. This fallback is not secure. */
-    uint64_t s = plat_now_us() ^ 0x9E3779B97F4A7C15ull;
     unsigned char *out = (unsigned char *)buf;
-    for (size_t i = 0; i < n; i++) {
+    size_t done = 0;
+    while (done < n) {
+        size_t chunk = n - done < 256 ? n - done : 256;
+        if (getentropy(out + done, chunk) != 0) break;
+        done += chunk;
+    }
+    if (done == n) return;
+    /* Kernel entropy unavailable: fall back to a non-secure generator for the rest. */
+    uint64_t s = plat_now_us() ^ 0x9E3779B97F4A7C15ull;
+    for (size_t i = done; i < n; i++) {
         s ^= s << 13; s ^= s >> 7; s ^= s << 17;
         out[i] = (unsigned char)s;
     }
