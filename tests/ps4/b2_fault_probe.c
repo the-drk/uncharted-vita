@@ -16,6 +16,7 @@
 #define THREADS 8
 
 static volatile unsigned g_hook_calls;
+static void *g_probe_base;
 
 static int make_writable(void *address) {
     uintptr_t p = (uintptr_t)address;
@@ -26,8 +27,6 @@ static int make_writable(void *address) {
     __atomic_add_fetch(&g_hook_calls, 1u, __ATOMIC_RELAXED);
     return 1;
 }
-
-static void *g_probe_base;
 
 static void *touch_same_chunk(void *arg) {
     uintptr_t index = (uintptr_t)arg;
@@ -73,7 +72,7 @@ int main(void) {
 
     /* Map this chunk before protecting one 16 KiB page. */
     bytes[0x30000u] = 1;
-    uintptr_t page = ((uintptr_t)(g_probe_base + 0x30000u)) &
+    uintptr_t page = ((uintptr_t)((uint8_t *)g_probe_base + 0x30000u)) &
                      ~(uintptr_t)(plat_page_size() - 1);
     failures += check(plat_protect((void *)page, plat_page_size(), 0) == 0,
                       "make guest page read-only");
