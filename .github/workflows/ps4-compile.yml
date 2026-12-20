@@ -37,6 +37,17 @@ jobs:
           tar xzf "$RUNNER_TEMP/sdl3/sdl3.tgz" -C "$RUNNER_TEMP/sdl3"
           echo "UV_SDL3_INCLUDE=$RUNNER_TEMP/sdl3/SDL3-3.4.20/include" >> "$GITHUB_ENV"
 
+      - name: zlib 1.3.1 headers (checked against the pin)
+        run: |
+          set -eu
+          url="https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz"
+          want="9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"
+          mkdir -p "$RUNNER_TEMP/zlib"
+          curl --fail --location --retry 5 --retry-all-errors --output "$RUNNER_TEMP/zlib/zlib.tgz" "$url"
+          echo "${want}  $RUNNER_TEMP/zlib/zlib.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/zlib/zlib.tgz" -C "$RUNNER_TEMP/zlib"
+          echo "UV_ZLIB_INCLUDE=$RUNNER_TEMP/zlib/zlib-1.3.1" >> "$GITHUB_ENV"
+
       - name: Host tools (clang 21, lld, cmake, ninja)
         run: |
           sudo apt-get update -qq
@@ -61,7 +72,8 @@ jobs:
           if ! cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
-            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" > configure.log 2>&1; then
+            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" > configure.log 2>&1; then
+            grep "uncharted-vita:" configure.log || true
             grep -E "Error|error" -A4 configure.log | head -120
             exit 1
           fi
@@ -70,6 +82,7 @@ jobs:
         run: |
           set -u
           first=$(ninja -C build -t commands uv_runtime | grep -m1 " -c ")
+          echo "FIRST COMMAND: ${first}" | cut -c1-3000
           {
             echo "## First compile command (truncated)"
             echo '```'

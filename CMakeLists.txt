@@ -56,11 +56,15 @@ endif()
 
 # The runtime as objects: the compile check builds this (task B4). The app (link, eboot, Mesa and the sysroot) is
 # built only when UV_BUILD_APP is on, once the frontend and the PS4 sysroot exist.
+# zlib 1.3.1 headers (pinned in UPSTREAMS.md via abyssport; CI downloads and checks them): the game's archives
+# (PSARC) and the film decoder's and image code's zlib use.
+set(UV_ZLIB_INCLUDE "" CACHE PATH "Directory holding zlib.h (zlib 1.3.1)")
+
 add_library(uv_runtime OBJECT ${UV_SOURCES})
 target_include_directories(uv_runtime PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}                       # third_party/... includes
     src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
-    ${UV_SDL3_INCLUDE})
+    ${UV_SDL3_INCLUDE} ${UV_ZLIB_INCLUDE})
 # The C headers come only from the PS4 sides, in this order: the libc overlay (ps4-kit's, copied into the sysroot by
 # CI; ours for sys/endian.h), the OpenOrbis headers, and clang's own. -nostdinc stops the host's /usr/include, which
 # the Linux driver otherwise searches after the sysroot (it gave glibc's execinfo.h to the runtime).
@@ -70,6 +74,7 @@ if(NOT EXISTS "${_uv_openorbis}/include")
 endif()
 execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir OUTPUT_VARIABLE _uv_resource OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(UV_PS4_SYSROOT "$ENV{PS4_SYSROOT}" CACHE PATH "The PS4 sysroot (ps4-kit's libc overlay is copied into it)")
+message(STATUS "uncharted-vita: openorbis=${_uv_openorbis} resource=${_uv_resource} sysroot=${UV_PS4_SYSROOT}")
 target_compile_options(uv_runtime PRIVATE
     -nostdinc
     -isystem "${UV_PS4_SYSROOT}/libc-overlay"
