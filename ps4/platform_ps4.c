@@ -75,7 +75,10 @@ static int uv_map_chunk(UvReservation *r, size_t index) {
     if (result != 0) return 0;
 
     void *at = r->base + index * UV_COMMIT;
-    result = sceKernelMapDirectMemory(&at, UV_COMMIT, UV_PROT_READ | UV_PROT_WRITE,
+    /* Orbis sceKernelMapDirectMemory uses 0x02 for CPU read/write
+     * (confirmed by the console-tested MW3 PS4 guest-memory backend). This
+     * is not the POSIX PROT_READ | PROT_WRITE bitmask (0x03). */
+    result = sceKernelMapDirectMemory(&at, UV_COMMIT, 0x02,
                                       0x10, phys, UV_COMMIT);
     if (result != 0 || at != r->base + index * UV_COMMIT) {
         (void)sceKernelReleaseDirectMemory(phys, UV_COMMIT);
