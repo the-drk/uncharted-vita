@@ -94,7 +94,7 @@ cmake -S . -B build -G Ninja \
 cmake --build build --target uv_b2_fault_probe
 ```
 
-The exact toolchain and sysroot environment must match the pinned ps4-kit setup. Building the probe is not the same as running it on hardware. See [docs/B2-STATUS.md](docs/B2-STATUS.md) before interpreting results.\n\nThe icon in `assets/uncharted-vita-icon.svg` is the project artwork master. Export it to a 512×512 PNG for the PS4 package's `sce_sys/icon0.png` (for example, with ImageMagick: `magick -background none -density 300 assets/uncharted-vita-icon.svg -resize 512x512 PNG32:icon0.png`). Keep the SVG as the editable source; use the PNG in the package.
+The exact toolchain and sysroot environment must match the pinned ps4-kit setup. Building the probe is not the same as running it on hardware. See [docs/B2-STATUS.md](docs/B2-STATUS.md) before interpreting results.\n\nThe editable artwork master is `assets/uncharted-vita-icon.svg`. A finished 512×512 RGB `icon0.png` can be used directly as the PS4 application icon. To stage it beside the generated eboot, configure with `-DUV_ICON_PNG=/absolute/path/to/icon0.png`; CMake copies it to `<target>_eboot/sce_sys/icon0.png` after the eboot target is built. The staging step is optional. ps4-kit currently creates `eboot.bin` but does not create a final PKG, so this is package-ready metadata staging rather than a completed installable package.
 
 ## Bring-up roadmap
 
