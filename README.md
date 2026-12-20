@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/the-drk/uncharted-vita/actions/workflows/ps4-compile.yml"><img src="https://github.com/the-drk/uncharted-vita/actions/workflows/ps4-compile.yml/badge.svg?branch=b2-fault-handling" alt="PS4 compile"></a>
-  <a href="https://github.com/the-drk/uncharted-vita/actions/workflows/no-game-files.yml"><img src="https://github.com/the-drk/uncharted-vita/actions/workflows/no-game-files.yml/badge.svg?branch=b2-fault-handling" alt="Repository hygiene"></a>
+  <a href="https://github.com/the-drk/uncharted-vita/actions/workflows/no-game-files.yml"><img src="https://github.com/the-drk/uncharted-vita/actions/workflows/hygiene.yml/badge.svg?branch=b2-fault-handling" alt="Repository hygiene"></a>
   <img src="https://img.shields.io/badge/status-early%20bring--up-orange" alt="Early bring-up">
   <img src="https://img.shields.io/badge/platform-PS4-blue" alt="PS4">
 </p>
@@ -94,7 +94,7 @@ cmake -S . -B build -G Ninja \
 cmake --build build --target uv_b2_fault_probe
 ```
 
-The exact toolchain and sysroot environment must match the pinned ps4-kit setup. Building the probe is not the same as running it on hardware. See [docs/B2-STATUS.md](docs/B2-STATUS.md) before interpreting results.
+The exact toolchain and sysroot environment must match the pinned ps4-kit setup. Building the probe is not the same as running it on hardware. See [docs/B2-STATUS.md](docs/B2-STATUS.md) before interpreting results.\n\nThe icon in `assets/uncharted-vita-icon.svg` is the project artwork master. Export it to a 512×512 PNG for the PS4 package's `sce_sys/icon0.png` (for example, with ImageMagick: `magick -background none -density 300 assets/uncharted-vita-icon.svg -resize 512x512 PNG32:icon0.png`). Keep the SVG as the editable source; use the PNG in the package.
 
 ## Bring-up roadmap
 
