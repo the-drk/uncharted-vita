@@ -95,7 +95,8 @@ jobs:
           xz --test "$archive"
           tar -xJf "$archive" -C "$PSB/src" \
             "llvm-project-$LLVM_VER.src/"{runtimes,libcxx,libcxxabi,libunwind,libc,cmake,llvm/cmake,llvm/utils/lit,llvm/utils/llvm-lit,third-party}
-          bash upstream/ps4-kit/toolchain/build-libcxx.sh
+          chmod +x "$PS4_KIT"/toolchain/*.sh
+          bash "$PS4_KIT/toolchain/build-libcxx.sh"
 
       - name: Configure for the PS4
         env:
