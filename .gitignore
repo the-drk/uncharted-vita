@@ -1,0 +1,35 @@
+# Upstream checkouts
+upstream/
+
+# The player's own game and everything made from it: never committed
+/game/
+/library/
+/decrypted/
+/recomp/
+*.PUP
+*.pup
+*.vpk
+*.img
+work.bin
+PCSA*/
+PCSF*/
+mod_*.c
+game_part*.c
+
+# Build output
+build/
+*.pkg
+*.gp4
+eboot.bin
+*.prx
+*.sprx
+*.elf
+*.oelf
+*.o
+*.a
+
+# Local logs and editor files
+*.log
+.vscode/
+.idea/
+__pycache__/

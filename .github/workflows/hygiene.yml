@@ -1,0 +1,31 @@
+name: hygiene
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  no-game-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail if game, firmware or generated files are tracked
+        run: |
+          set -eu
+          bad=$(git ls-files | grep -E -i '^(game|library|decrypted|recomp)/|(^|/)decrypted/|\.(pup|vpk|img|pkg|prx|sprx|oelf|elf)$|(^|/)work\.bin$|(^|/)(PCSA|PCSF)[0-9]+/|(^|/)(game_part[0-9]*|mod_[^/]*)\.c$' || true)
+          if [ -n "$bad" ]; then
+            echo "These tracked paths look like game, firmware or generated files:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "clean"
+      - name: Fail on files over 5 MB
+        run: |
+          set -eu
+          big=$(git ls-files -z | xargs -0 -r du -k | awk '$1 > 5120 {print $2}')
+          if [ -n "$big" ]; then echo "Large files:"; echo "$big"; exit 1; fi
+      - name: Pins are well-formed
+        run: |
+          set -eu
+          n=$(grep -cE '^\| https://github.com/[^ ]+ \| `[0-9a-f]{40}` \|' UPSTREAMS.md)
+          test "$n" -ge 3
