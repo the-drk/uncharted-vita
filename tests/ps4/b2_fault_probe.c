@@ -68,10 +68,8 @@ int main(void) {
         }
         ++created;
     }
-    if (created == THREADS) {
-        while (__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) != THREADS) { }
-        __atomic_store_n(&g_go, 1u, __ATOMIC_RELEASE);
-    }
+    while (__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) != (unsigned)created) { }
+    __atomic_store_n(&g_go, 1u, __ATOMIC_RELEASE);
     for (int i = 0; i < created; ++i) pthread_join(workers[i], NULL);
     int concurrent_ok = created == THREADS;
     for (uintptr_t i = 0; i < THREADS; ++i)
