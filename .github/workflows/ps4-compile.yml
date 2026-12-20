@@ -64,6 +64,24 @@ jobs:
             exit 1
           fi
 
+      - name: Diagnose the include search path (first compile command)
+        run: |
+          set -u
+          first=$(ninja -C build -t commands uv_runtime | grep -m1 " -c ")
+          {
+            echo "## First compile command (truncated)"
+            echo '```'
+            echo "${first}" | cut -c1-1500
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "--- search path:"
+          eval "${first%% -c *} -E -v -x c /dev/null" 2>&1 | sed -n '/search starts here/,/End of search list/p' | head -40
+          echo "--- /usr/include present: $(ls -d /usr/include/execinfo.h 2>/dev/null || echo no)"
+          echo "--- OpenOrbis include: $(ls /opt/pacbrew/ps4/openorbis/include/execinfo.h 2>/dev/null || echo no execinfo.h in OpenOrbis)"
+          echo "--- overlay: $(ls "$PS4_SYSROOT" 2>/dev/null | tr '\n' ' ')"
+        env:
+          PS4_SYSROOT: ${{ runner.temp }}/ps4-sysroot
+
       - name: Compile the runtime (every error is kept)
         run: |
           set +e
