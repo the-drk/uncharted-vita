@@ -7,7 +7,9 @@
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build
 cmake_minimum_required(VERSION 3.20)
-project(uncharted_vita C CXX ASM)
+# C and assembly only for now: the runtime is C. C++ (the PS4 frontend) comes back with the libc++ sysroot, which the
+# CI check does not build yet; CMake would link a C++ test program against it.
+project(uncharted_vita C ASM)
 
 # The PS4 toolchain, runtime and packaging come from ps4-kit (pinned in UPSTREAMS.md, fetched into upstream/).
 set(PS4_KIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/upstream/ps4-kit" CACHE PATH "ps4-kit checkout")
@@ -35,7 +37,7 @@ file(GLOB_RECURSE UV_RUNTIME_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/game/*.c")
 
 # PS4 platform layer (task B1 onward). Empty until B1 lands.
-file(GLOB UV_PS4_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ps4/*.c" "${CMAKE_CURRENT_SOURCE_DIR}/ps4/*.cpp")
+file(GLOB UV_PS4_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ps4/*.c")
 
 set(UV_SOURCES ${UV_RUNTIME_SOURCES} ${UV_PS4_SOURCES})
 if(UV_GAME_SOURCES)

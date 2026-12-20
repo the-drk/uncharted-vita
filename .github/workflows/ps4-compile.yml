@@ -56,10 +56,13 @@ jobs:
         run: |
           set -eu
           mkdir -p "$PS4_SYSROOT/lib"
-          cmake -S . -B build -G Ninja \
+          if ! cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
-            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" 2>&1 | tee configure.log
+            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" > configure.log 2>&1; then
+            grep -E "Error|error" -A4 configure.log | head -120
+            exit 1
+          fi
 
       - name: Compile the runtime (every error is kept)
         run: |
@@ -67,17 +70,18 @@ jobs:
           ninja -C build -k 0 uncharted_vita > build.log 2>&1
           rc=$?
           set -e
-          errors=$(grep -c "error:" build.log || true)
+          # Link errors (ld.lld) are kept apart: the compile is the check; linking needs the frontend and the sysroot.
+          errors=$(grep "error:" build.log | grep -vc "ld.lld: error:" || true)
           {
             echo "## PS4 compile check"
             echo "errors: ${errors}"
             echo
             echo '```'
-            grep "error:" build.log | sed 's#^.*/src/#src/#' | sort | uniq -c | sort -nr | head -200
+            grep "error:" build.log | grep -v "ld.lld: error:" | sed 's#^.*/src/#src/#' | sort | uniq -c | sort -nr | head -200
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grep "error:" build.log | head -300 || true
-          exit $rc
+          grep "error:" build.log | grep -v "ld.lld: error:" | head -300 || true
+          [ "${errors}" = "0" ]
 
       - uses: actions/upload-artifact@v4
         if: always()
