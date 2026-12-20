@@ -2,6 +2,7 @@
 # Import abyssport at the pinned commit into this repository, then apply patches/*.patch in order.
 #   scripts/import-abyssport.sh
 #
+# Our own code never goes under src/: this script clears src/ on every run. PS4 code lives in ps4/.
 # Deterministic: the destination is cleared first, so running it twice gives the same tree. Writes IMPORTED.md
 # with the commit and a hash of the result, so a changed import is visible in git.
 set -euo pipefail

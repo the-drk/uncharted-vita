@@ -31,8 +31,8 @@ Keep abyssport's code as close to upstream as possible so its fixes can be merge
 
 - `scripts/fetch-upstreams.sh` already fetches the pinned upstreams into `upstream/`.
 - A new `scripts/import-abyssport.sh` copies the files we use into `src/` and applies `patches/*.patch` (the way
-  HENkaku-PS4 handles Vita3K). New PS4 code lives in `src/ps4/`, never inside copied files.
-- Files taken from mw3-recomp go in `src/ps4/mw3/` (GPL-3.0-only, see LEGAL.md).
+  HENkaku-PS4 handles Vita3K). New PS4 code lives in `ps4/`, never inside copied files.
+- Files taken from mw3-recomp go in `ps4/mw3/` (GPL-3.0-only, see LEGAL.md).
 - Every adapted file keeps its upstream header and records the source commit.
 
 ## Workstreams
