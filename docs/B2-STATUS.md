@@ -23,7 +23,7 @@ CI compiles the probe objects with the PS4 toolchain. To link a standalone PS4 a
 
 ## Not yet proven
 
-- CI compiles the implementation against the pinned OpenOrbis headers. A host-side synthetic test checks the signal action offsets, constants, and `si_addr` extraction; this does not exercise kernel delivery.
+- CI compiles the runtime and standalone probe objects against the pinned OpenOrbis headers. The latest PS4 compile run (50595325281) passed, including the host-side synthetic test for signal action offsets, constants, and `si_addr` extraction. The hygiene run (50595325263) also passed. These checks do not exercise kernel delivery.
 - Previous-handler forwarding and actual kernel delivery must be tested on a real console.
 - Run `uv_b2_fault_probe` on a PS4 and capture its PASS/FAIL output. Separately trigger an unrelated fault in a controlled test build and verify that ps4-kit's crash logger receives it.
 - B5 still needs to confirm the 16 KiB protection granularity against the console's actual behaviour.
