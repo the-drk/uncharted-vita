@@ -66,7 +66,8 @@ target_include_directories(uv_runtime PRIVATE
     src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
     ${UV_SDL3_INCLUDE} ${UV_ZLIB_INCLUDE})
 # The C headers come only from the PS4 sides, in this order: the libc overlay (ps4-kit's, copied into the sysroot by
-# CI; ours for sys/endian.h), the OpenOrbis headers, and clang's own. -nostdinc stops the host's /usr/include, which
+# CI; ours for sys/endian.h), the OpenOrbis headers, and clang's own. Joined -isystem<dir> forms: CMake would
+# otherwise merge the separate -isystem arguments and leave bare paths. -nostdinc stops the host's /usr/include, which
 # the Linux driver otherwise searches after the sysroot (it gave glibc's execinfo.h to the runtime).
 get_filename_component(_uv_openorbis "$ENV{OPENORBIS}" ABSOLUTE)
 if(NOT EXISTS "${_uv_openorbis}/include")
@@ -77,10 +78,10 @@ set(UV_PS4_SYSROOT "$ENV{PS4_SYSROOT}" CACHE PATH "The PS4 sysroot (ps4-kit's li
 message(STATUS "uncharted-vita: openorbis=${_uv_openorbis} resource=${_uv_resource} sysroot=${UV_PS4_SYSROOT}")
 target_compile_options(uv_runtime PRIVATE
     -nostdinc
-    -isystem "${UV_PS4_SYSROOT}/libc-overlay"
-    -isystem "${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
-    -isystem "${_uv_openorbis}/include"
-    -isystem "${_uv_resource}/include"
+    "-isystem${UV_PS4_SYSROOT}/libc-overlay"
+    "-isystem${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+    "-isystem${_uv_openorbis}/include"
+    "-isystem${_uv_resource}/include"
     -ffp-contract=off -march=btver2)
 target_compile_definitions(uv_runtime PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
 
