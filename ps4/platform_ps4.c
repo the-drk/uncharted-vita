@@ -1,46 +1,195 @@
 /*
  * The PS4 implementation of abyssport's platform.h (src/platform/platform.h, imported unchanged).
  *
- * Task B1 (WORK_PLAN.md): guest memory reservation, page protection, page size, clocks, sleep, CPU count.
- * Stubs, filled in later: B2 fault dispatch (plat_add_fault_hook, plat_set_crash_handler, the Orbis signal
- * context), B3 thread names, backtraces, CPU time and random bytes.
+ * B1: reservation, protection, page size and clocks.
+ * B2: Orbis SIGSEGV/SIGBUS dispatch, fault-hook dispatch and lazy 64 KiB backing
+ *     for the 4 GiB guest reservation. The signal ABI is kept in signal_context.h.
  *
- * Guest memory: plat_reserve reserves the range only; nothing is backed until a page is committed. Committing
- * on first touch is B2 (the Windows version does it in its exception handler, which is also not yet ported).
- * Until B2, a touch of an unbacked page faults and the process stops with the platform's default crash.
- *
- * Page size: 16 KiB, the granularity of the PS4's direct memory as MW3's tests used it. Abyssport's write
- * watching takes its granularity from plat_page_size, so B5 checks it against 4 KiB behaviour on the console.
+ * Adapted from mw3-recomp's PS4 guest-memory and signal-context implementation.
+ * See UPSTREAMS.md and docs/LEGAL.md for source commits and licence boundaries.
  */
 #include "../src/platform/platform.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/types.h>
 
 #include "sce_kernel.h"
+#include "signal_context.h"
 
 /* Protection bits as the kernel takes them. */
 #define UV_PROT_NONE 0x00
 #define UV_PROT_READ 0x01
 #define UV_PROT_WRITE 0x02
 
-#define UV_PAGE 16384u
+#define UV_PAGE       16384u
+#define UV_COMMIT     65536u
+#define UV_MAX_RANGES 4
+#define UV_MAX_CHUNKS 65536u
+#define UV_EAGER_LIMIT (16u * 1024u * 1024u)
 
-/* ---------------------------------------------------------------- memory (B1) */
+typedef struct UvReservation {
+    uint8_t *base;
+    size_t bytes;
+    size_t chunks;
+    uint8_t mapped[UV_MAX_CHUNKS];
+} UvReservation;
+
+static UvReservation g_reservations[UV_MAX_RANGES];
+static unsigned g_reservation_count;
+static int g_dmem_aliasing_ready;
+static volatile int g_fault_lock;
+static int g_fault_installed;
+
+#define UV_MAX_HOOKS 4
+static PlatFaultHook g_hooks[UV_MAX_HOOKS];
+static unsigned g_nhooks;
+static UvOrbisSignalAction g_previous[2];
+
+/* A tiny spin lock: the fault path must not enter pthread or allocate memory. */
+static void uv_lock(void) {
+    while (__atomic_test_and_set(&g_fault_lock, __ATOMIC_ACQUIRE)) {
+        while (__atomic_load_n(&g_fault_lock, __ATOMIC_RELAXED)) { }
+    }
+}
+static void uv_unlock(void) {
+    __atomic_clear(&g_fault_lock, __ATOMIC_RELEASE);
+}
+
+static void uv_zero_chunk(uint8_t *p) {
+    /* Keep first-touch zeroing local and independent of allocator/stdio locks. */
+    volatile uint8_t *v = p;
+    for (size_t i = 0; i < UV_COMMIT; ++i) v[i] = 0;
+}
+
+/* Called with g_fault_lock held. One physical 64 KiB allocation backs one chunk. */
+static int uv_map_chunk(UvReservation *r, size_t index) {
+    if (index >= r->chunks) return 0;
+    if (r->mapped[index]) return 1;
+
+    off_t phys = 0;
+    size_t direct_size = sceKernelGetDirectMemorySize();
+    int32_t result = sceKernelAllocateDirectMemory(0, (off_t)direct_size,
+                                                    UV_COMMIT, UV_COMMIT, 0, &phys);
+    if (result != 0) return 0;
+
+    void *at = r->base + index * UV_COMMIT;
+    result = sceKernelMapDirectMemory(&at, UV_COMMIT, UV_PROT_READ | UV_PROT_WRITE,
+                                      0x10, phys, UV_COMMIT);
+    if (result != 0 || at != r->base + index * UV_COMMIT) {
+        (void)sceKernelReleaseDirectMemory(phys, UV_COMMIT);
+        return 0;
+    }
+
+    uv_zero_chunk((uint8_t *)at);
+    r->mapped[index] = 1;
+    return 1;
+}
+
+/* Lazy commit is only for an address inside one of our reservations. A fault
+ * on an already mapped page is a protection fault and belongs to a hook or the
+ * fatal handler, never to this path. */
+static int uv_commit_on_touch(void *address) {
+    uintptr_t a = (uintptr_t)address;
+    int handled = 0;
+    uv_lock();
+    for (unsigned i = 0; i < g_reservation_count; ++i) {
+        UvReservation *r = &g_reservations[i];
+        uintptr_t lo = (uintptr_t)r->base;
+        if (a < lo || a - lo >= r->bytes) continue;
+        size_t chunk = (size_t)(a - lo) / UV_COMMIT;
+        if (chunk < r->chunks && !r->mapped[chunk])
+            handled = uv_map_chunk(r, chunk);
+        break;
+    }
+    uv_unlock();
+    return handled;
+}
+
+/* The PS4 kernel uses the Orbis/FreeBSD sigaction ABI. The previous handler is
+ * restored for faults we do not own; returning then lets ps4-kit's earlier
+ * crash handler record the fatal context. Do not log or allocate in this path. */
+static void uv_fault_dispatch(int signal_number, void *info, void *context) {
+    (void)context;
+    void *address = (void *)(uintptr_t)uv_orbis_signal_address(info);
+
+    for (unsigned i = g_nhooks; i > 0; --i) {
+        if (g_hooks[i - 1] && g_hooks[i - 1](address)) return;
+    }
+    if (uv_commit_on_touch(address)) return;
+
+    unsigned slot = signal_number == UV_SIGBUS ? 1u : 0u;
+    (void)uv_orbis_sigaction(signal_number, &g_previous[slot], NULL);
+}
+
+static int uv_install_fault_dispatch(void) {
+    if (g_fault_installed) return 1;
+
+    UvOrbisSignalAction action;
+    memset(&action, 0, sizeof(action));
+    action.handler = uv_fault_dispatch;
+    action.flags = UV_SA_SIGINFO | UV_SA_ONSTACK;
+
+    if (uv_orbis_sigaction(UV_SIGSEGV, &action, &g_previous[0]) != 0) {
+        fprintf(stderr, "ps4: could not install SIGSEGV fault dispatch\n");
+        return 0;
+    }
+    if (uv_orbis_sigaction(UV_SIGBUS, &action, &g_previous[1]) != 0) {
+        (void)uv_orbis_sigaction(UV_SIGSEGV, &g_previous[0], NULL);
+        fprintf(stderr, "ps4: could not install SIGBUS fault dispatch\n");
+        return 0;
+    }
+    g_fault_installed = 1;
+    return 1;
+}
+
+/* ---------------------------------------------------------------- memory (B1 + B2) */
 
 void *plat_reserve(size_t bytes) {
-    if (bytes == 0) return NULL;
-    void *base = NULL;
-    /* An address hint, as MW3 uses (0x1000000000); the kernel may choose another. */
-    void *hint = (void *)0x1000000000ull;
-    base = hint;
-    int32_t r = sceKernelReserveVirtualRange(&base, bytes, 0, UV_PAGE);
-    if (r != 0) {
-        fprintf(stderr, "ps4: could not reserve %zu bytes of guest address space (0x%x)\n", bytes, (unsigned)r);
+    if (bytes == 0 || g_reservation_count >= UV_MAX_RANGES) return NULL;
+    if (bytes > (size_t)UV_COMMIT * UV_MAX_CHUNKS) return NULL;
+
+    size_t rounded = (bytes + UV_COMMIT - 1) & ~(size_t)(UV_COMMIT - 1);
+    if (rounded < bytes) return NULL;
+
+    if (!g_dmem_aliasing_ready) {
+        int32_t alias = sceKernelEnableDmemAliasing();
+        if (alias != 0) {
+            fprintf(stderr, "ps4: sceKernelEnableDmemAliasing failed (0x%x)\n", (unsigned)alias);
+            return NULL;
+        }
+        g_dmem_aliasing_ready = 1;
+    }
+
+    void *base = (void *)0x1000000000ull;
+    int32_t result = sceKernelReserveVirtualRange(&base, rounded, 0, UV_COMMIT);
+    if (result != 0 || !base) {
+        fprintf(stderr, "ps4: could not reserve %zu bytes of guest address space (0x%x)\n",
+                rounded, (unsigned)result);
         return NULL;
     }
-    /* Reserved, not backed: see the file comment. */
+
+    UvReservation *r = &g_reservations[g_reservation_count++];
+    memset(r, 0, sizeof(*r));
+    r->base = (uint8_t *)base;
+    r->bytes = rounded;
+    r->chunks = rounded / UV_COMMIT;
+
+    /* The guest's 4 GiB arena remains demand-backed. Small bookkeeping
+     * reservations are eagerly backed so a fault hook never faults while
+     * reading its own page-state arrays. */
+    if (rounded <= UV_EAGER_LIMIT) {
+        uv_lock();
+        for (size_t i = 0; i < r->chunks; ++i) {
+            if (!uv_map_chunk(r, i)) {
+                uv_unlock();
+                fprintf(stderr, "ps4: could not back reservation chunk %zu\n", i);
+                return NULL;
+            }
+        }
+        uv_unlock();
+    }
     return base;
 }
 
@@ -51,19 +200,22 @@ int plat_protect(void *p, size_t bytes, int writable) {
 
 size_t plat_page_size(void) { return UV_PAGE; }
 
-/* ---------------------------------------------------------------- faults (B2 stubs) */
+/* ---------------------------------------------------------------- faults (B2) */
 
-#define UV_MAX_HOOKS 4
-static PlatFaultHook g_hooks[UV_MAX_HOOKS];
-static int g_nhooks;
-static PlatCrashFn g_crash;
-
-/* Registered, not yet dispatched: B2 calls these from the Orbis signal handler. */
 void plat_add_fault_hook(PlatFaultHook hook) {
-    if (hook && g_nhooks < UV_MAX_HOOKS) g_hooks[g_nhooks++] = hook;
+    if (!hook || g_nhooks >= UV_MAX_HOOKS) return;
+    g_hooks[g_nhooks++] = hook;
+    (void)uv_install_fault_dispatch();
 }
 
-void plat_set_crash_handler(PlatCrashFn fn) { g_crash = fn; }
+void plat_set_crash_handler(PlatCrashFn fn) {
+    /* The Windows callback writes stdio and walks other threads. Calling it
+     * from an Orbis signal context is not async-signal-safe. On PS4, ps4-kit's
+     * fatal handler is installed earlier and receives unhandled faults when
+     * this dispatcher restores the previous action. */
+    (void)fn;
+    (void)uv_install_fault_dispatch();
+}
 
 /* ---------------------------------------------------------------- diagnostics (B3 stubs) */
 
@@ -72,7 +224,7 @@ void plat_thread_name(char *buf, size_t n) {
 }
 
 void plat_backtrace(FILE *f) {
-    fprintf(f, "    (no native backtrace on the PS4 yet; task B3)\n");
+    fprintf(f, "    (native backtrace not yet implemented; task B3)\n");
 }
 
 /* ---------------------------------------------------------------- time and processors */
@@ -91,28 +243,25 @@ uint64_t plat_now_us(void) {
     uint64_t counter = sceKernelGetProcessTimeCounter();
     uint64_t freq = sceKernelGetProcessTimeCounterFrequency();
     if (!freq) return 0;
-    /* Split the multiply so the counter's range does not overflow 64 bits. */
     uint64_t secs = counter / freq;
     uint64_t rest = counter % freq;
     return secs * 1000000u + rest * 1000000u / freq;
 }
 
 void plat_random(void *buf, size_t n) {
-    /* B3: replace with a kernel random source. This fallback is not secure, and it is only used for the
-     * install's own identifiers. Seeded from the monotonic clock. */
+    /* B3: replace with a kernel random source. This fallback is not secure. */
     uint64_t s = plat_now_us() ^ 0x9E3779B97F4A7C15ull;
-    unsigned char *out = buf;
+    unsigned char *out = (unsigned char *)buf;
     for (size_t i = 0; i < n; i++) {
         s ^= s << 13; s ^= s >> 7; s ^= s << 17;
         out[i] = (unsigned char)s;
     }
 }
 
-void plat_pass_foreground(void) { /* the PS4 foreground is managed by the system; nothing to hand back */ }
+void plat_pass_foreground(void) { }
 
 void plat_sleep_ns(uint64_t ns) {
     uint64_t us = ns / 1000u;
-    /* sceKernelUsleep takes 32 bits; cap long sleeps and loop. */
     while (us > 0) {
         uint32_t chunk = us > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)us;
         sceKernelUsleep(chunk);
