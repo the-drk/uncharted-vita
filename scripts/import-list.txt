@@ -1,0 +1,6 @@
+# Paths copied from upstream/abyssport into this repository, relative to its root.
+# One per line. Blank lines and lines starting with # are ignored.
+# Excluded on purpose: the Windows launcher (launcher/) and the Windows UI (ui/), which the PS4 frontend replaces.
+src
+tools
+third_party

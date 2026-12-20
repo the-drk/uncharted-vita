@@ -1,0 +1,6 @@
+# Paths under the imported tree that are never copied (relative to upstream/abyssport). One per line.
+src/launcher
+src/ui
+src/platform/platform_win32.c
+src/platform/win32_compat.c
+src/platform/win32_compat.h

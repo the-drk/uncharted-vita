@@ -19,10 +19,10 @@ jobs:
             exit 1
           fi
           echo "clean"
-      - name: Fail on files over 5 MB
+      - name: Fail on files over 10 MB (generated shader headers such as src/gfx/fsr_shaders.h are about 6 MB)
         run: |
           set -eu
-          big=$(git ls-files -z | xargs -0 -r du -k | awk '$1 > 5120 {print $2}')
+          big=$(git ls-files -z | xargs -0 -r du -k | awk '$1 > 10240 {print $2}')
           if [ -n "$big" ]; then echo "Large files:"; echo "$big"; exit 1; fi
       - name: Pins are well-formed
         run: |

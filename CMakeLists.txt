@@ -1,0 +1,53 @@
+# uncharted-vita: Uncharted: Golden Abyss for the PS4. A2 draft.
+#
+# STATUS: not yet verified. It needs the OpenOrbis toolchain that ps4-kit uses (/opt/pacbrew/ps4/openorbis), which
+# is not installed on the development host. Configure and build it on a host that has it, and record the result in
+# docs/WORK_PLAN.md (task A2) before relying on it.
+#
+#   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build
+cmake_minimum_required(VERSION 3.20)
+project(uncharted_vita C CXX ASM)
+
+# The PS4 toolchain, runtime and packaging come from ps4-kit (pinned in UPSTREAMS.md, fetched into upstream/).
+set(PS4_KIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/upstream/ps4-kit" CACHE PATH "ps4-kit checkout")
+if(NOT EXISTS "${PS4_KIT_DIR}/ps4-kit.cmake")
+    message(FATAL_ERROR "ps4-kit not found at ${PS4_KIT_DIR}: run scripts/fetch-upstreams.sh first")
+endif()
+include("${PS4_KIT_DIR}/ps4-kit.cmake")
+
+# The generated game code (task C1/C2): produced locally from the player's own copy by the recompiler.
+# Absent in CI and in any checkout without the player's files; the build then links without it.
+set(UV_RECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/game/library/decrypted/PCSA00029/recomp" CACHE PATH
+    "The recompiler's output (tools/make_game.py)")
+file(GLOB UV_GAME_SOURCES CONFIGURE_DEPENDS "${UV_RECOMP_DIR}/game.c" "${UV_RECOMP_DIR}/game_part*.c"
+                                             "${UV_RECOMP_DIR}/mod_*.c")
+
+# The imported abyssport runtime (scripts/import-abyssport.sh). Only the C files for now; the Windows-only files
+# were removed by the import. Which of these build on the PS4 is what A2 and B4 settle, so this list is a starting point.
+file(GLOB_RECURSE UV_RUNTIME_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/audio/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/input/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/media/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/debug/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/game/*.c")
+
+# PS4 platform layer (task B1 onward). Empty until B1 lands.
+file(GLOB UV_PS4_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ps4/*.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/ps4/*.cpp")
+
+set(UV_SOURCES ${UV_RUNTIME_SOURCES} ${UV_PS4_SOURCES})
+if(UV_GAME_SOURCES)
+    message(STATUS "uncharted-vita: linking the generated game (${UV_GAME_SOURCES})")
+    list(APPEND UV_SOURCES ${UV_GAME_SOURCES})
+else()
+    message(STATUS "uncharted-vita: no generated game found under ${UV_RECOMP_DIR}; building without it")
+endif()
+
+add_executable(uncharted_vita ${UV_SOURCES})
+target_include_directories(uncharted_vita PRIVATE src src/recomp)
+target_compile_options(uncharted_vita PRIVATE -ffp-contract=off -march=btver2)
+target_compile_definitions(uncharted_vita PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
+ps4_kit_link_mesa(uncharted_vita)
+ps4_kit_app(uncharted_vita)
