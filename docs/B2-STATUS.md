@@ -9,7 +9,7 @@ Implementation branch: `b2-fault-handling`.
 - Fault hooks run newest-first, matching abyssport's `platform.h` contract.
 - A fault inside a reserved but not-yet-backed range commits a 64 KiB direct-memory chunk, maps it at the faulting guest address range, zeroes it, and retries the interrupted access.
 - Small reservations (up to 16 MiB, including guestwatch's metadata arrays) are eagerly backed. This prevents the fault hook from recursively faulting while it reads its own page-state metadata.
-- Faults not handled by a hook or lazy commit restore the previous signal action and return, allowing ps4-kit's earlier fatal-signal handler to write its crash report.
+- Faults not handled by a hook or lazy commit are forwarded on the faulting thread to the previously installed Orbis handler with the original `siginfo` and context; the previous action is then restored so a returning handler does not cause an endless retry through this dispatcher.
 
 ## Deliberate boundary
 
@@ -18,7 +18,7 @@ The Windows `PlatCrashFn` callback is not called from the Orbis signal context. 
 ## Not yet proven
 
 - CI must compile this implementation against the pinned OpenOrbis headers.
-- The Orbis signal ABI offsets and actual kernel delivery must be tested on a real console.
+- The Orbis signal ABI offsets, previous-handler forwarding, and actual kernel delivery must be tested on a real console.
 - A console test must prove: first-touch read and write, zero-fill, concurrent first touches to one chunk, hook handling of a read-only page, and chaining of an unrelated fault to the crash logger.
 - B5 still needs to confirm the 16 KiB protection granularity against the console's actual behaviour.
 
