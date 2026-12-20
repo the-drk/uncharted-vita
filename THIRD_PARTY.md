@@ -8,6 +8,7 @@ To be completed as code is adapted. Notices travel with the code that uses them.
 | Project Nativ, Vita3K (inside abyssport) | GPL-2.0+ | named in each adapted file's header |
 | ps4-kit | MIT | https://github.com/the-drk/ps4-kit |
 | HENkaku-PS4 | GPL-2.0+ | https://github.com/iHaiDeeZ/HENkaku-PS4 |
+| mw3-recomp (PS4 runtime files) | GPL-3.0-only | https://github.com/the-drk/mw3-recomp; see LEGAL.md on combining |
 | OpenOrbis PS4 Toolchain | GPL-3.0 / LGPL (see its repo) | toolchain, used through ps4-kit |
 | Mesa (RADV), vkd3d | MIT / LGPL | via ps4-kit |
 | SDL3 | zlib | |

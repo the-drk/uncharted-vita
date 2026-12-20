@@ -1,9 +1,13 @@
 # What is and is not in this project
 
-**In the repository and the `.pkg`:** our source code, adapted GPL code from abyssport and HENkaku-PS4, MIT code from
-ps4-kit, and the third-party libraries listed in `THIRD_PARTY.md`.
+**In the repository and in anything CI publishes:** our source code, adapted GPL code from abyssport, HENkaku-PS4
+and mw3-recomp, MIT code from ps4-kit, and the third-party libraries listed in `THIRD_PARTY.md`.
 
-**Never in the repository, the `.pkg`, releases or CI artifacts:**
+**The playable package** is built locally by the player, as with mw3-recomp: the recompiled game code is linked into
+the player's own `eboot.bin`. That package contains game-derived code, so it is never uploaded, attached to a
+release or shared. CI only builds asset-free targets (runtime tests, probes) and never receives game inputs.
+
+**Never in the repository, releases or CI artifacts:**
 
 - the game, its files, or anything extracted from it (textures, audio, scripts, shaders, archives);
 - the Vita firmware, or any file taken from it;
@@ -17,7 +21,11 @@ list above.
 
 ## Licences
 
-The repository is GPL-2.0-or-later. Adapted files keep their upstream copyright headers. Code from ps4-kit is MIT and
-stays under its own notice. Anyone distributing a build must also provide its source.
+Our own code is GPL-2.0-or-later, matching abyssport and HENkaku-PS4. mw3-recomp is **GPL-3.0-only**: GPL-2.0-or-later
+code can be combined with it under GPL-3.0, but the combined program is then GPL-3.0-only. So files from mw3-recomp go
+in clearly marked directories (`src/platform/ps4/`), and the build that includes them is GPL-3.0-only. Decide before
+the first release whether the project as a whole is relicensed to GPL-3.0-or-later. Adapted files keep their upstream
+copyright headers. Code from ps4-kit is MIT and stays under its own notice. Anyone distributing a build must also
+provide its source.
 
 This is a hobby project with no connection to Sony, Naughty Dog, or the upstream projects. It is not legal advice.

@@ -13,14 +13,16 @@ Built from:
 | [abyssport](https://github.com/SickSartori/abyssport) | recompiler, runtime (HLE, GXM and USSE shader translation, audio, media) | GPL-2.0+ |
 | [ps4-kit](https://github.com/the-drk/ps4-kit) | PS4 toolchain, runtime, Vulkan (Mesa RADV), VideoOut presentation, packaging | MIT |
 | [HENkaku-PS4](https://github.com/iHaiDeeZ/HENkaku-PS4) | how a Vita workload is hosted on the PS4: 4 GiB guest memory, SDL3, crash logging, packaging | GPL-2.0+ |
+| [mw3-recomp](https://github.com/the-drk/mw3-recomp) (our own earlier port) | a recompiled game already running on this console: guest memory, write-fault tracking, threads, audio, pad, Vulkan, the local-build model | GPL-3.0-only |
 
-This repository is **GPL-2.0-or-later**, because it adapts GPL code from abyssport and HENkaku-PS4.
+Our own code is **GPL-2.0-or-later**. A build that includes files from mw3-recomp is GPL-3.0-only as a whole
+(see [docs/LEGAL.md](docs/LEGAL.md)).
 
 ## You bring your own game
 
-No game data, firmware or generated code is in this repository or its releases, and the `.pkg` it builds contains
-none. You need your own copy of version 1.00 (US `PCSA00029` or EU `PCSF00012`) dumped from your own Vita, and the
-Vita 3.74 firmware update file. See [docs/LEGAL.md](docs/LEGAL.md).
+No game data, firmware or generated code is in this repository or its releases. The playable package is built on
+your own machine from your own copy of version 1.00 (US `PCSA00029` or EU `PCSF00012`) dumped from your own Vita, plus
+the Vita 3.74 firmware update file, and is never uploaded. See [docs/LEGAL.md](docs/LEGAL.md).
 
 ## Status
 

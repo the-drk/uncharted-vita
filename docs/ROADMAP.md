@@ -6,11 +6,13 @@ Each milestone ends with something that is checked on a real PS4, not just built
 
 - [ ] Build ps4-kit's `kit-test` sample from a clean checkout and run it on the console.
 - [ ] CI builds the same package from the pinned upstreams (no game files involved).
-- [ ] **Spike A, loading generated code:** compile a few thousand lines of generated-style C into a loadable
-      image, load it on the console at run time from `/data`, call into it. Decide module versus custom loader.
-- [ ] **Spike B, guest-memory faults:** reserve 4 GiB, back part of it with direct memory, make a page read-only,
-      write to it, catch and retry the fault.
-- Pass: both spikes work on the console, or the fallback for each is chosen and written down in ARCHITECTURE.md.
+- [ ] **Spike A, build size:** compile abyssport's generated code for the PS4 target on a Linux host and record
+      build time, peak memory and the size of `eboot.bin`. (Generated code is linked into the player's local
+      package, as in mw3-recomp; no run-time loader.)
+- [ ] **Spike B, guest-memory faults:** reserve 4 GiB with the mw3-recomp backend, make a 4 KiB page read-only,
+      write to it, catch and retry the fault. mw3-recomp's tests used 16 KiB boundaries; confirm 4 KiB works or
+      change abyssport's tracker granularity.
+- Pass: both spikes work on the console, or the fallback for each is written down in ARCHITECTURE.md.
 
 ## M1: runtime on the PS4, no game
 
@@ -49,7 +51,8 @@ Each milestone ends with something that is checked on a real PS4, not just built
 - [ ] Frame pacing and performance work, using ps4-kit's profiler.
 - [ ] Chapters beyond the prologue, as far as abyssport supports them. Fix PS4-specific faults here, send
       generic ones to abyssport upstream.
-- [ ] Release `.pkg` through CI, runtime only.
+- [ ] A documented local build script (like mw3-recomp's) that makes the player's own package from their dump.
+      CI publishes only asset-free targets, never a playable package.
 
 ## Not planned
 

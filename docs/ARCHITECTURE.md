@@ -17,8 +17,10 @@ HENkaku-PS4 and ps4-kit supply the PS4 half that abyssport lacks.
 | Recompiler (`tools/recompiler`, `tools/decrypt`, `tools/make_game.py`) | abyssport | Runs on a PC, once, on the player's own copy. Output is compiled for the PS4 target instead of Windows. |
 | Runtime: HLE (`core/`), kernel, FIOS, PSARC | abyssport | Mostly portable C. `win32_compat` goes away. |
 | `platform/` (329 lines) | abyssport | New `platform_ps4.c` implementing the same `plat_*` interface. |
-| Guest memory (4 GiB) | HENkaku-PS4 `mem` | abyssport reserves 4 GiB with `plat_reserve`. HENkaku's approach: a virtual range backed 2 MiB at a time by direct memory. |
-| Fault handling | HENkaku-PS4 / ps4-kit crash log | abyssport tracks texture writes by write-protecting guest pages and catching the first write. Needs a PS4 fault path. |
+| Guest memory (4 GiB) | mw3-recomp `runtime/ps4/guest_memory_ps4.cpp`, HENkaku-PS4 `mem` | abyssport reserves 4 GiB with `plat_reserve`. Both PS4 ports back a virtual range with direct memory; mw3-recomp's version has run on this console. |
+| Write-fault tracking | mw3-recomp `runtime/ps4/write_watch_fault.h`, `signal_context.h`, `crash_ps4.cpp` | abyssport tracks texture writes by write-protecting guest pages and catching the first write. mw3-recomp's hardware test took recoverable page-write faults and checked PC, SP and address. |
+| Threads, priorities, logging | mw3-recomp `runtime/ps4/platform_ps4.cpp`, `log_ps4.cpp` | Detached threads with explicit stack sizes, Orbis priorities (700 background, 767 idle). |
+| Audio out, pad | mw3-recomp `audio_ps4.cpp`, `input_ps4.cpp` | `sceAudioOut` 48 kHz and `scePad`, in place of SDL. |
 | Graphics | abyssport `gfx/` + ps4-kit | abyssport draws through SDL3's GPU API (Vulkan/SPIR-V). ps4-kit provides Vulkan (Mesa RADV, 35 PS4 patches) and a swapchain on VideoOut. SDL3's GPU and Vulkan backends are switched off in HENkaku's SDL3 build, so a bridge is needed. |
 | First-pixels fallback | abyssport `gfx_soft.c` | A software renderer exists. Use it to reach the title screen before the Vulkan path works. |
 | Audio | abyssport `audio/` (NGS, AT9 via LibAtrac9) | Output through `sceAudioOut` (HENkaku does this). |
@@ -28,12 +30,14 @@ HENkaku-PS4 and ps4-kit supply the PS4 half that abyssport lacks.
 
 ## Open risks (each has a spike in the roadmap)
 
-1. **Loading generated code.** The recompiled game is about 425 MB of C. It must not be inside the `.pkg`
-   (see LEGAL.md), so the player generates it and it is loaded at run time. HENkaku notes that only flexible
-   memory can run code on the PS4. Options: build the generated code as a module and load it, or load a relocatable
-   image into executable flexible memory with our own loader. Which one works on a real console is unknown.
-2. **Write-fault tracking on guest memory.** Needs read-only mappings and a retried fault. Unknown whether PS4
-   direct-memory mappings support this the way abyssport expects. Fallback: dirty tracking by comparison.
+1. **Generated code (decided).** The recompiled game is about 425 MB of C. We follow mw3-recomp: the player builds
+   it locally into their own `eboot.bin` with the PS4 toolchain, and that package is never shared (see LEGAL.md).
+   This avoids loading code at run time, which on the PS4 would need executable flexible memory and a custom loader.
+   Open question: link time and memory of the build host for 425 MB of C (abyssport splits it into `game_part*.c`).
+   A run-time loader stays an option later, only if a shareable runtime-only package is wanted.
+2. **Write-fault tracking on guest memory (mostly resolved).** mw3-recomp's console tests cover it. What is left
+   is wiring abyssport's `guestwatch.c` to that fault path, and checking its 4 KiB page granularity against the
+   16 KiB boundaries mw3-recomp's tracker uses.
 3. **SDL_GPU on ps4-kit's Vulkan.** SDL3's GPU backend needs a Vulkan loader and a window system. Either add a
    minimal PS4 video driver to SDL3, or replace the SDL_GPU calls in `gfx_gpu.c` with direct Vulkan.
 4. **Memory budget.** 4 GiB of guest address space is virtual, but the game's resident set plus the 100 MB-plus
