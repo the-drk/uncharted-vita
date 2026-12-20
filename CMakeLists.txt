@@ -89,6 +89,23 @@ target_compile_definitions(uv_runtime PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
 # target is opt-in for a local OpenOrbis/ps4-kit environment and console deployment.
 option(UV_COMPILE_B2_PROBE "Compile the asset-free B2 console probe" OFF)
 option(UV_BUILD_B2_PROBE_APP "Link the standalone B2 probe as a PS4 app" OFF)
+set(UV_ICON_PNG "" CACHE FILEPATH "Optional 512x512 PS4 icon0.png to stage beside eboot.bin")
+
+# ps4-kit currently creates eboot.bin but does not build a PKG or stage sce_sys metadata.
+# Keep icon staging explicit and opt-in until the project has a real package target.
+function(uv_stage_ps4_icon target)
+    if(UV_ICON_PNG)
+        if(NOT EXISTS "${UV_ICON_PNG}")
+            message(FATAL_ERROR "UV_ICON_PNG does not exist: ${UV_ICON_PNG}")
+        endif()
+        set(_icon_dir "${CMAKE_CURRENT_BINARY_DIR}/${target}_eboot/sce_sys")
+        add_custom_target(${target}_icon ALL
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_icon_dir}"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${UV_ICON_PNG}" "${_icon_dir}/icon0.png"
+            DEPENDS ${target}_eboot
+            COMMENT "Staging PS4 icon0.png for ${target}")
+    endif()
+endfunction()
 if(UV_COMPILE_B2_PROBE OR UV_BUILD_B2_PROBE_APP)
     add_library(uv_b2_probe_objects OBJECT
         ps4/platform_ps4.c
@@ -107,6 +124,7 @@ if(UV_COMPILE_B2_PROBE OR UV_BUILD_B2_PROBE_APP)
     if(UV_BUILD_B2_PROBE_APP)
         add_executable(uv_b2_fault_probe $<TARGET_OBJECTS:uv_b2_probe_objects>)
         ps4_kit_app(uv_b2_fault_probe)
+        uv_stage_ps4_icon(uv_b2_fault_probe)
     endif()
 endif()
 
@@ -115,4 +133,5 @@ if(UV_BUILD_APP)
     add_executable(uncharted_vita $<TARGET_OBJECTS:uv_runtime>)
     ps4_kit_link_mesa(uncharted_vita)
     ps4_kit_app(uncharted_vita)
+    uv_stage_ps4_icon(uncharted_vita)
 endif()
