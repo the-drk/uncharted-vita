@@ -56,10 +56,12 @@ jobs:
         run: |
           set -eu
           mkdir -p "$PS4_SYSROOT/lib"
+          # ps4-kit's libc overlay (machine/endian.h and the rest), as its sysroot setup puts it in place.
+          cp -r upstream/ps4-kit/toolchain/libc-overlay "$PS4_SYSROOT/libc-overlay"
           if ! cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
-            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" > configure.log 2>&1; then
+            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" > configure.log 2>&1; then
             grep -E "Error|error" -A4 configure.log | head -120
             exit 1
           fi

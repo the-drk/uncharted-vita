@@ -71,7 +71,10 @@ static WsThread *me(void) {
 		pthread_getcpuclockid(pthread_self(), &t->cid);
 #endif
 		t->cpu_at = cpu_ns(t);
-		char n[32] = ""; if (!ws_name[0]) pthread_getname_np(pthread_self(), n, sizeof n);
+		char n[32] = "";
+#ifndef __PS4__
+		if (!ws_name[0]) pthread_getname_np(pthread_self(), n, sizeof n);
+#endif
 		snprintf(t->name, sizeof t->name, "%s", ws_name[0] ? ws_name : n[0] ? n : "(host)"); t->born = waitstats_now();
 		pthread_mutex_lock(&ws_m); if (ws_n < WS_MAX) ws_threads[ws_n++] = t; pthread_mutex_unlock(&ws_m);
 		ws_me = t;

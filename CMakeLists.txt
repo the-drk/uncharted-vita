@@ -61,7 +61,22 @@ target_include_directories(uv_runtime PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}                       # third_party/... includes
     src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
     ${UV_SDL3_INCLUDE})
-target_compile_options(uv_runtime PRIVATE -ffp-contract=off -march=btver2)
+# The C headers come only from the PS4 sides, in this order: the libc overlay (ps4-kit's, copied into the sysroot by
+# CI; ours for sys/endian.h), the OpenOrbis headers, and clang's own. -nostdinc stops the host's /usr/include, which
+# the Linux driver otherwise searches after the sysroot (it gave glibc's execinfo.h to the runtime).
+get_filename_component(_uv_openorbis "$ENV{OPENORBIS}" ABSOLUTE)
+if(NOT EXISTS "${_uv_openorbis}/include")
+    set(_uv_openorbis "/opt/pacbrew/ps4/openorbis")
+endif()
+execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir OUTPUT_VARIABLE _uv_resource OUTPUT_STRIP_TRAILING_WHITESPACE)
+set(UV_PS4_SYSROOT "$ENV{PS4_SYSROOT}" CACHE PATH "The PS4 sysroot (ps4-kit's libc overlay is copied into it)")
+target_compile_options(uv_runtime PRIVATE
+    -nostdinc
+    -isystem "${UV_PS4_SYSROOT}/libc-overlay"
+    -isystem "${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+    -isystem "${_uv_openorbis}/include"
+    -isystem "${_uv_resource}/include"
+    -ffp-contract=off -march=btver2)
 target_compile_definitions(uv_runtime PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
 
 option(UV_BUILD_APP "Link the app (needs the PS4 sysroot, Mesa and the frontend)" OFF)
