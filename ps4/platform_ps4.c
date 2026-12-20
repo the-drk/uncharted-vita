@@ -120,7 +120,22 @@ static void uv_fault_dispatch(int signal_number, void *info, void *context) {
     if (uv_commit_on_touch(address)) return;
 
     unsigned slot = signal_number == UV_SIGBUS ? 1u : 0u;
-    (void)uv_orbis_sigaction(signal_number, &g_previous[slot], NULL);
+    UvOrbisSignalAction *previous = &g_previous[slot];
+
+    /* Forward the original signal on this thread with the original context.
+     * Merely restoring the action and returning does NOT invoke the previous
+     * handler; it just retries the faulting instruction. Restore it after
+     * forwarding so a previous handler that returns cannot recurse forever. */
+    if (previous->flags & UV_SA_SIGINFO) {
+        if (previous->handler)
+            previous->handler(signal_number, info, context);
+    } else {
+        void (*simple_handler)(int) = (void (*)(int))previous->handler;
+        if (simple_handler && simple_handler != (void (*)(int))0 &&
+            simple_handler != (void (*)(int))1)
+            simple_handler(signal_number);
+    }
+    (void)uv_orbis_sigaction(signal_number, previous, NULL);
 }
 
 static int uv_install_fault_dispatch(void) {
