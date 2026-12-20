@@ -78,7 +78,8 @@ jobs:
           if ! cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
-            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" > configure.log 2>&1; then
+            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" \\
+            -DUV_COMPILE_B2_PROBE=ON > configure.log 2>&1; then
             grep -E "Error|error" -A4 configure.log | head -120
             exit 1
           fi
@@ -86,13 +87,13 @@ jobs:
       - name: Compile the runtime (every error is kept)
         run: |
           set +e
-          ninja -C build -k 0 uv_runtime > build.log 2>&1
+          ninja -C build -k 0 uv_runtime uv_b2_probe_objects > build.log 2>&1
           rc=$?
           set -e
           # Link errors (ld.lld) are kept apart: the compile is the check; linking needs the frontend and the sysroot.
           errors=$(grep "error:" build.log | grep -vc "ld.lld: error:" || true)
           {
-            echo "## PS4 compile check"
+            echo "## PS4 compile check (runtime + B2 probe)"
             echo "errors: ${errors}"
             echo
             echo '```'
