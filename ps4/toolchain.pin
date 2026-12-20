@@ -4,8 +4,8 @@
 # (xfangfang/pacbrew) and not an official Sony or OpenOrbis release. Replace the tag with a digest once one is
 # recorded, so a re-published tag cannot change the toolchain without a change in this file:
 #   docker buildx imagetools inspect xfangfang/pacbrew:latest   (note the Digest line)
-# then set IMAGE to xfangfang/pacbrew@sha256:<digest>.
+# Pinned to the digest read from the run of 20 Dec 2026 (the workflow prints it in the step summary as "image digest").
 #
 # EPOCH: bump to force a fresh copy of the SDK (a refresh of the image, or a suspected bad cache).
-IMAGE=xfangfang/pacbrew:latest
+IMAGE=xfangfang/pacbrew@sha256:4774ccb28f5e05cd848a7c9204532ea409d1af63e9689d2dbb3e4cec925439d2
 EPOCH=2
