@@ -49,6 +49,10 @@ jobs:
           IMAGE: ${{ steps.pin.outputs.image }}
         run: |
           set -eu
+          docker pull "$IMAGE" >/dev/null
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "image digest: ${digest}" >> "$GITHUB_STEP_SUMMARY"
+          echo "image digest: ${digest}"
           id=$(docker create "$IMAGE" true)
           rm -rf "$HOME/pacbrew-cache"
           docker cp "$id:/opt/pacbrew" "$HOME/pacbrew-cache"
