@@ -15,11 +15,17 @@ Implementation branch: `b2-fault-handling`.
 
 The Windows `PlatCrashFn` callback is not called from the Orbis signal context. abyssport's callback uses stdio and walks thread state; those operations are not async-signal-safe and can deadlock if a fault interrupted a lock holder. On PS4, the dispatcher chains unhandled faults to ps4-kit's crash logger instead.
 
+## Asset-free console probe
+
+`tests/ps4/b2_fault_probe.c` reserves 17 MiB (above the eager-backing threshold) and checks first-touch zero reads, first-touch writes, concurrent first touches to one 64 KiB chunk, and a write-protection fault handled by a registered hook. It contains no game data.
+
+CI compiles the probe objects with the PS4 toolchain. To link a standalone PS4 app in an environment with the pinned OpenOrbis SDK and ps4-kit runtime dependencies, configure with `-DUV_BUILD_B2_PROBE_APP=ON`; the resulting target is `uv_b2_fault_probe`.
+
 ## Not yet proven
 
 - CI compiles the implementation against the pinned OpenOrbis headers. A host-side synthetic test checks the signal action offsets, constants, and `si_addr` extraction; this does not exercise kernel delivery.
 - Previous-handler forwarding and actual kernel delivery must be tested on a real console.
-- A console test must prove: first-touch read and write, zero-fill, concurrent first touches to one chunk, hook handling of a read-only page, and chaining of an unrelated fault to the crash logger.
+- Run `uv_b2_fault_probe` on a PS4 and capture its PASS/FAIL output. Separately trigger an unrelated fault in a controlled test build and verify that ps4-kit's crash logger receives it.
 - B5 still needs to confirm the 16 KiB protection granularity against the console's actual behaviour.
 
 Do not mark B2 complete until the console test passes. Host compilation and synthetic signal-buffer tests are not substitutes for kernel delivery.
