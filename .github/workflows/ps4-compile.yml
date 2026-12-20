@@ -57,6 +57,12 @@ jobs:
             sudo apt-get install -y -qq lld-21 llvm-21 ninja-build cmake
           }
 
+      - name: Synthetic Orbis signal ABI test (host)
+        run: |
+          set -eu
+          clang-21 -std=c11 -Wall -Wextra -Werror -I. tests/ps4/signal_context_test.c -o "$RUNNER_TEMP/uv-signal-context-test"
+          "$RUNNER_TEMP/uv-signal-context-test"
+
       - name: OpenOrbis SDK
         uses: ./.github/actions/openorbis
 
