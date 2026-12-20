@@ -66,15 +66,44 @@ jobs:
       - name: OpenOrbis SDK
         uses: ./.github/actions/openorbis
 
+      # ps4-kit's sysroot: libc overlay, libc++/libc++abi 21 (static) and libz. The ps4-kit runtime that every
+      # ps4_kit_app links needs the overlay's pthread types, so the compile cannot skip it. Cached by the ps4-kit
+      # pin and the toolchain scripts; a cache hit skips the LLVM build (about 20 minutes on a miss).
+      - name: PS4 sysroot cache
+        id: sysroot-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ps4kit-build/sysroot
+          key: ps4-sysroot-v1-${{ runner.os }}-clang21-llvm21.1.6-${{ hashFiles('upstream/ps4-kit/toolchain/**', 'UPSTREAMS.md') }}
+
+      - name: PS4 sysroot (libc overlay, libc++ 21, libz)
+        if: steps.sysroot-cache.outputs.cache-hit != 'true'
+        env:
+          PSB: ${{ runner.temp }}/ps4kit-build
+          PS4_KIT: ${{ github.workspace }}/upstream/ps4-kit
+        run: |
+          set -eu
+          mkdir -p "$PSB"/{src,build,out,logs,host-tools/bin,sysroot/lib}
+          z=$(find -L /opt/pacbrew -name libz.a -print -quit)
+          test -n "$z"
+          cp "$z" "$PSB/sysroot/lib/"
+          LLVM_VER=21.1.6
+          archive="$RUNNER_TEMP/llvm-project-$LLVM_VER.src.tar.xz"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 900 \
+            --output "$archive" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VER/llvm-project-$LLVM_VER.src.tar.xz"
+          xz --test "$archive"
+          tar -xJf "$archive" -C "$PSB/src" \
+            "llvm-project-$LLVM_VER.src/"{runtimes,libcxx,libcxxabi,libunwind,libc,cmake,llvm/cmake,llvm/utils/lit,llvm/utils/llvm-lit,third-party}
+          bash upstream/ps4-kit/toolchain/build-libcxx.sh
+
       - name: Configure for the PS4
         env:
           OPENORBIS: /opt/pacbrew/ps4/openorbis
-          PS4_SYSROOT: ${{ runner.temp }}/ps4-sysroot
+          PS4_SYSROOT: ${{ runner.temp }}/ps4kit-build/sysroot
         run: |
           set -eu
-          mkdir -p "$PS4_SYSROOT/lib"
-          # ps4-kit's libc overlay (machine/endian.h and the rest), as its sysroot setup puts it in place.
-          cp -r upstream/ps4-kit/toolchain/libc-overlay "$PS4_SYSROOT/libc-overlay"
+          test -f "$PS4_SYSROOT/lib/libc++.a"
           if ! cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
