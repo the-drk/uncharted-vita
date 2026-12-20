@@ -1,7 +1,7 @@
 # Compiles the imported abyssport runtime for the PS4 with the OpenOrbis toolchain (task B4). Compile-only: the
 # link needs the PS4 sysroot (libc++, Mesa) and the frontend, which come later. Every compile error is listed in the
 # step summary, and the job fails while any remain, so the list is the work to do.
-name: PS4 compile check
+name: PS4 compile and B2 probe
 
 on:
   push:
@@ -79,7 +79,8 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
             -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" \
-            -DUV_COMPILE_B2_PROBE=ON > configure.log 2>&1; then
+            -DPS4_KIT_NETFS=OFF \\
+            -DUV_BUILD_B2_PROBE_APP=ON > configure.log 2>&1; then
             grep -E "Error|error" -A4 configure.log | head -120
             exit 1
           fi
@@ -87,13 +88,13 @@ jobs:
       - name: Compile the runtime (every error is kept)
         run: |
           set +e
-          ninja -C build -k 0 uv_runtime uv_b2_probe_objects > build.log 2>&1
+          ninja -C build -k 0 uv_runtime uv_b2_fault_probe uv_b2_fault_probe_eboot > build.log 2>&1
           rc=$?
           set -e
           # Link errors (ld.lld) are kept apart: the compile is the check; linking needs the frontend and the sysroot.
           errors=$(grep "error:" build.log | grep -vc "ld.lld: error:" || true)
           {
-            echo "## PS4 compile check (runtime + B2 probe)"
+            echo "## PS4 compile + B2 executable/eboot build"
             echo "errors: ${errors}"
             echo
             echo '```'
