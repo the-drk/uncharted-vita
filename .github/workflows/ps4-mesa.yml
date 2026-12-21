@@ -1,0 +1,94 @@
+# Builds ps4-kit's RADV (Mesa 26.0.8 with the PS4 patch series) for the PS4 and caches it (task B4, the app link).
+# Slow on a miss (a Mesa clone and build, well over an hour), so every input is in the cache key: the ps4-kit pin,
+# the GPU scripts and patches, and the sysroot. A hit skips everything.
+name: PS4 Mesa (RADV)
+
+on:
+  push:
+    paths:
+      - UPSTREAMS.md
+      - .github/workflows/ps4-mesa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mesa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      PSB: ${{ runner.temp }}/ps4kit-build
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch the pinned upstreams
+        run: scripts/fetch-upstreams.sh
+
+      - name: Host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-21 lld-21 llvm-21 ninja-build cmake glslang-tools pkg-config python3-venv ccache || {
+            wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+            sudo bash llvm.sh 21
+            sudo apt-get install -y -qq lld-21 llvm-21 ninja-build cmake glslang-tools pkg-config python3-venv ccache
+          }
+
+      - name: OpenOrbis SDK
+        uses: ./.github/actions/openorbis
+
+      - name: Restore Mesa and its inputs
+        id: mesa-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/ps4kit-build/sysroot
+            ${{ runner.temp }}/ps4kit-build/build/mesa
+            ${{ runner.temp }}/ps4kit-build/src/mesa
+            ${{ runner.temp }}/ps4kit-build/src/libdrm
+            ${{ runner.temp }}/ps4kit-build/mesa-venv
+            ${{ runner.temp }}/ps4kit-build/mesa-pkgconfig
+            ${{ runner.temp }}/ps4kit-build/mesa-ps4-cross.ini
+            ${{ runner.temp }}/ps4kit-build/host-tools
+          key: ps4-mesa-v1-${{ runner.os }}-mesa26.0.8-${{ hashFiles('upstream/ps4-kit/gpu/**', 'upstream/ps4-kit/toolchain/**', 'UPSTREAMS.md') }}
+
+      - name: Sysroot (libc overlay, libc++ 21, libz)
+        if: steps.mesa-cache.outputs.cache-hit != 'true'
+        env:
+          PS4_KIT: ${{ github.workspace }}/upstream/ps4-kit
+        run: |
+          set -eu
+          mkdir -p "$PSB"/{src,build,out,logs,host-tools/bin,sysroot/lib}
+          z=$(find -L /opt/pacbrew -name libz.a -print -quit)
+          test -n "$z"
+          cp "$z" "$PSB/sysroot/lib/"
+          LLVM_VER=21.1.6
+          archive="$RUNNER_TEMP/llvm-project-$LLVM_VER.src.tar.xz"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 900 \
+            --output "$archive" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VER/llvm-project-$LLVM_VER.src.tar.xz"
+          xz --test "$archive"
+          tar -xJf "$archive" -C "$PSB/src" \
+            "llvm-project-$LLVM_VER.src/"{runtimes,libcxx,libcxxabi,libunwind,libc,cmake,llvm/cmake,llvm/utils/lit,llvm/utils/llvm-lit,third-party}
+          chmod +x "$PS4_KIT"/toolchain/*.sh "$PS4_KIT"/gpu/*.sh
+          bash "$PS4_KIT/toolchain/build-libcxx.sh"
+
+      - name: Mesa (RADV) for the PS4
+        if: steps.mesa-cache.outputs.cache-hit != 'true'
+        env:
+          PS4_KIT: ${{ github.workspace }}/upstream/ps4-kit
+          PS4_SYSROOT: ${{ runner.temp }}/ps4kit-build/sysroot
+          OPENORBIS: /opt/pacbrew/ps4/openorbis
+        run: bash "$PS4_KIT/gpu/build-mesa.sh" > "$RUNNER_TEMP/mesa.log" 2>&1 || { tail -200 "$RUNNER_TEMP/mesa.log"; exit 1; }
+
+      - name: Mesa build summary
+        if: always()
+        run: |
+          {
+            echo "## PS4 Mesa (RADV)"
+            echo "cache hit: ${{ steps.mesa-cache.outputs.cache-hit }}"
+            echo
+            ls -la "$PSB/build/mesa" 2>/dev/null | grep "\.a$" || echo "no static libraries found"
+          } >> "$GITHUB_STEP_SUMMARY"
