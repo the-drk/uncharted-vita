@@ -17,9 +17,11 @@ jobs:
   mesa:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
-    env:
-      PSB: ${{ runner.temp }}/ps4kit-build
     steps:
+      # runner.* is not available at job level, so the build tree path is set for the later steps here.
+      - name: Build tree location
+        run: echo "PSB=$RUNNER_TEMP/ps4kit-build" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
