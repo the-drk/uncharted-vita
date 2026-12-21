@@ -1,7 +1,7 @@
 # Compiles the imported abyssport runtime for the PS4 with the OpenOrbis toolchain (task B4). Compile-only: the
 # link needs the PS4 sysroot (libc++, Mesa) and the frontend, which come later. Every compile error is listed in the
 # step summary, and the job fails while any remain, so the list is the work to do.
-name: PS4 compile check
+name: PS4 compile and B2 probe
 
 on:
   push:
@@ -57,36 +57,74 @@ jobs:
             sudo apt-get install -y -qq lld-21 llvm-21 ninja-build cmake
           }
 
+      - name: Synthetic Orbis signal ABI test (host)
+        run: |
+          set -eu
+          clang-21 -std=c11 -Wall -Wextra -Werror -I. tests/ps4/signal_context_test.c -o "$RUNNER_TEMP/uv-signal-context-test"
+          "$RUNNER_TEMP/uv-signal-context-test"
+
       - name: OpenOrbis SDK
         uses: ./.github/actions/openorbis
+
+      # ps4-kit's sysroot: libc overlay, libc++/libc++abi 21 (static) and libz. The ps4-kit runtime that every
+      # ps4_kit_app links needs the overlay's pthread types, so the compile cannot skip it. Cached by the ps4-kit
+      # pin and the toolchain scripts; a cache hit skips the LLVM build (about 20 minutes on a miss).
+      - name: PS4 sysroot cache
+        id: sysroot-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ps4kit-build/sysroot
+          key: ps4-sysroot-v1-${{ runner.os }}-clang21-llvm21.1.6-${{ hashFiles('upstream/ps4-kit/toolchain/**', 'UPSTREAMS.md') }}
+
+      - name: PS4 sysroot (libc overlay, libc++ 21, libz)
+        if: steps.sysroot-cache.outputs.cache-hit != 'true'
+        env:
+          PSB: ${{ runner.temp }}/ps4kit-build
+          PS4_KIT: ${{ github.workspace }}/upstream/ps4-kit
+        run: |
+          set -eu
+          mkdir -p "$PSB"/{src,build,out,logs,host-tools/bin,sysroot/lib}
+          z=$(find -L /opt/pacbrew -name libz.a -print -quit)
+          test -n "$z"
+          cp "$z" "$PSB/sysroot/lib/"
+          LLVM_VER=21.1.6
+          archive="$RUNNER_TEMP/llvm-project-$LLVM_VER.src.tar.xz"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 900 \
+            --output "$archive" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VER/llvm-project-$LLVM_VER.src.tar.xz"
+          xz --test "$archive"
+          tar -xJf "$archive" -C "$PSB/src" \
+            "llvm-project-$LLVM_VER.src/"{runtimes,libcxx,libcxxabi,libunwind,libc,cmake,llvm/cmake,llvm/utils/lit,llvm/utils/llvm-lit,third-party}
+          chmod +x "$PS4_KIT"/toolchain/*.sh
+          bash "$PS4_KIT/toolchain/build-libcxx.sh"
 
       - name: Configure for the PS4
         env:
           OPENORBIS: /opt/pacbrew/ps4/openorbis
-          PS4_SYSROOT: ${{ runner.temp }}/ps4-sysroot
+          PS4_SYSROOT: ${{ runner.temp }}/ps4kit-build/sysroot
         run: |
           set -eu
-          mkdir -p "$PS4_SYSROOT/lib"
-          # ps4-kit's libc overlay (machine/endian.h and the rest), as its sysroot setup puts it in place.
-          cp -r upstream/ps4-kit/toolchain/libc-overlay "$PS4_SYSROOT/libc-overlay"
+          test -f "$PS4_SYSROOT/lib/libc++.a"
           if ! cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
-            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" > configure.log 2>&1; then
+            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" \
+            -DPS4_KIT_NETFS=OFF \
+            -DUV_BUILD_B2_PROBE_APP=ON > configure.log 2>&1; then
             grep -E "Error|error" -A4 configure.log | head -120
             exit 1
           fi
 
-      - name: Compile the runtime (every error is kept)
+      - name: Build runtime and standalone B2 probe (every error is kept)
         run: |
           set +e
-          ninja -C build -k 0 uv_runtime > build.log 2>&1
+          ninja -C build -k 0 uv_runtime uv_b2_fault_probe uv_b2_fault_probe_eboot > build.log 2>&1
           rc=$?
           set -e
           # Link errors (ld.lld) are kept apart: the compile is the check; linking needs the frontend and the sysroot.
           errors=$(grep "error:" build.log | grep -vc "ld.lld: error:" || true)
           {
-            echo "## PS4 compile check"
+            echo "## PS4 compile + B2 executable/eboot build"
             echo "errors: ${errors}"
             echo
             echo '```'
@@ -99,7 +137,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ps4-compile-logs
+          name: b2-fault-probe-build
+          if-no-files-found: warn
           path: |
+            build/uv_b2_fault_probe_eboot/eboot.bin
+            build/uv_b2_fault_probe_eboot/uv_b2_fault_probe.oelf
             configure.log
             build.log
