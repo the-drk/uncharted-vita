@@ -85,16 +85,16 @@ jobs:
           OPENORBIS: /opt/pacbrew/ps4/openorbis
         run: bash "$PS4_KIT/gpu/build-mesa.sh" 2>&1 | tee "$RUNNER_TEMP/mesa.log" | grep -vE "^\[[0-9]+/[0-9]+\] (Compiling|Linking|Generating)" | tail -400; test "${PIPESTATUS[0]}" -eq 0
 
-      - name: Mesa build output (must contain RADV)
+      - name: Mesa build output (must contain libvulkan_radeon)
         if: always()
         run: |
           set -u
-          found=$(find "$PSB/build/mesa" -name '*.a' | grep -i radv || true)
+          found=$(find "$PSB/build/mesa" -name '*.a' | grep -i vulkan_radeon || true)
           {
             echo "## PS4 Mesa (RADV)"
             echo "cache hit: ${{ steps.mesa-cache.outputs.cache-hit }}"
             echo
-            if [ -n "$found" ]; then echo '```'; echo "$found"; echo '```'; else echo "**no RADV static library found**"; fi
+            if [ -n "$found" ]; then echo '```'; echo "$found"; echo '```'; else echo "**no RADV static library (libvulkan_radeon.a) found**"; fi
           } >> "$GITHUB_STEP_SUMMARY"
           echo "RADV libraries: ${found:-none}"
           echo "build tree libraries:"; find "$PSB/build/mesa" -name '*.a' | head -40 || true
