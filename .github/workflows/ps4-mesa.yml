@@ -54,7 +54,7 @@ jobs:
             ${{ runner.temp }}/ps4kit-build/mesa-pkgconfig
             ${{ runner.temp }}/ps4kit-build/mesa-ps4-cross.ini
             ${{ runner.temp }}/ps4kit-build/host-tools
-          key: ps4-mesa-v1-${{ runner.os }}-mesa26.0.8-${{ hashFiles('upstream/ps4-kit/gpu/**', 'upstream/ps4-kit/toolchain/**', 'UPSTREAMS.md') }}
+          key: ps4-mesa-v2-${{ runner.os }}-mesa26.0.8-${{ hashFiles('upstream/ps4-kit/gpu/**', 'upstream/ps4-kit/toolchain/**', 'UPSTREAMS.md') }}
 
       - name: Sysroot (libc overlay, libc++ 21, libz)
         if: steps.mesa-cache.outputs.cache-hit != 'true'
