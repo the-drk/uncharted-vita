@@ -165,6 +165,27 @@ if(UV_COMPILE_D1_FRONTEND OR UV_BUILD_D1_APP)
     endif()
 endif()
 
+# E5/F1/G1 bring-up subsystems (Vulkan format/state mapping, AudioOut sink, DualShock 4 input).
+option(UV_COMPILE_SUBSYSTEMS "Compile PS4 E5/F1/G1 subsystem objects" OFF)
+if(UV_COMPILE_SUBSYSTEMS)
+    add_library(uv_ps4_subsystems OBJECT
+        ps4/gpu/uv_vk_formats.c
+        ps4/audio/uv_audio_ps4.c
+        ps4/input/uv_pad_ps4.c)
+    target_include_directories(uv_ps4_subsystems PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${UV_SDL3_INCLUDE})
+    target_compile_options(uv_ps4_subsystems PRIVATE
+        -nostdinc
+        "-isystem${UV_PS4_SYSROOT}/libc-overlay"
+        "-isystem${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+        "-isystem${_uv_openorbis}/include"
+        "-isystem${_uv_resource}/include"
+        -ffp-contract=off -march=btver2)
+    target_compile_definitions(uv_ps4_subsystems PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
+endif()
+
 option(UV_BUILD_APP "Link the app (needs the PS4 sysroot, Mesa and the frontend)" OFF)
 if(UV_BUILD_APP)
     add_executable(uncharted_vita $<TARGET_OBJECTS:uv_runtime>)
