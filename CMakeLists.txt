@@ -106,6 +106,16 @@ function(uv_stage_ps4_icon target)
             COMMENT "Staging PS4 icon0.png for ${target}")
     endif()
 endfunction()
+# ps4-kit wraps libc functions (e.g. getaddrinfo, fstatvfs, statvfs) whose plain
+# names stay unresolved in create-fself unless their libc members are pulled in.
+function(uv_ps4_kit_app target)
+    foreach(_fn ${PS4_KIT_APP_WRAPS})
+        target_link_options(${target} PRIVATE --undefined=${_fn})
+    endforeach()
+    ps4_kit_app(${target})
+    uv_stage_ps4_icon(${target})
+endfunction()
+
 if(UV_COMPILE_B2_PROBE OR UV_BUILD_B2_PROBE_APP)
     add_library(uv_b2_probe_objects OBJECT
         ps4/platform_ps4.c
@@ -123,9 +133,7 @@ if(UV_COMPILE_B2_PROBE OR UV_BUILD_B2_PROBE_APP)
     target_compile_definitions(uv_b2_probe_objects PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
     if(UV_BUILD_B2_PROBE_APP)
         add_executable(uv_b2_fault_probe $<TARGET_OBJECTS:uv_b2_probe_objects>)
-        target_link_options(uv_b2_fault_probe PRIVATE --undefined=getaddrinfo)
-        ps4_kit_app(uv_b2_fault_probe)
-        uv_stage_ps4_icon(uv_b2_fault_probe)
+        uv_ps4_kit_app(uv_b2_fault_probe)
     endif()
 endif()
 
@@ -153,9 +161,7 @@ if(UV_COMPILE_D1_FRONTEND OR UV_BUILD_D1_APP)
     if(UV_BUILD_D1_APP)
         add_executable(uv_d1_boot $<TARGET_OBJECTS:uv_d1_objects>)
         target_link_libraries(uv_d1_boot PRIVATE -lSceVideoOut)
-        target_link_options(uv_d1_boot PRIVATE --undefined=getaddrinfo)
-        ps4_kit_app(uv_d1_boot)
-        uv_stage_ps4_icon(uv_d1_boot)
+        uv_ps4_kit_app(uv_d1_boot)
     endif()
 endif()
 
