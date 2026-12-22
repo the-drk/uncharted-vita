@@ -30,6 +30,10 @@ uint64_t sceKernelGetProcessTimeCounter(void);
 uint64_t sceKernelGetProcessTimeCounterFrequency(void);
 int32_t sceKernelUsleep(uint32_t microseconds);
 
+/* Thread metadata (B3). Same libkernel entry points ps4-kit calls directly. */
+void *scePthreadSelf(void);
+int32_t scePthreadGetname(void *thread, char *name);
+
 #ifdef __cplusplus
 }
 #endif

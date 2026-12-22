@@ -7,9 +7,9 @@
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build
 cmake_minimum_required(VERSION 3.20)
-# C and assembly only for now: the runtime is C. C++ (the PS4 frontend) comes back with the libc++ sysroot, which the
-# CI check does not build yet; CMake would link a C++ test program against it.
-project(uncharted_vita C ASM)
+# CXX is enabled because ps4-kit's runtime (ps4kit_runtime, linked by ps4_kit_app)
+# is C++20 and CI builds/caches the libc++ 21 sysroot.
+project(uncharted_vita C CXX ASM)
 
 # The PS4 toolchain, runtime and packaging come from ps4-kit (pinned in UPSTREAMS.md, fetched into upstream/).
 set(PS4_KIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/upstream/ps4-kit" CACHE PATH "ps4-kit checkout")
@@ -106,6 +106,16 @@ function(uv_stage_ps4_icon target)
             COMMENT "Staging PS4 icon0.png for ${target}")
     endif()
 endfunction()
+# ps4-kit wraps libc functions (e.g. getaddrinfo, fstatvfs, statvfs) whose plain
+# names stay unresolved in create-fself unless their libc members are pulled in.
+function(uv_ps4_kit_app target)
+    foreach(_fn ${PS4_KIT_APP_WRAPS})
+        target_link_options(${target} PRIVATE --undefined=${_fn})
+    endforeach()
+    ps4_kit_app(${target})
+    uv_stage_ps4_icon(${target})
+endfunction()
+
 if(UV_COMPILE_B2_PROBE OR UV_BUILD_B2_PROBE_APP)
     add_library(uv_b2_probe_objects OBJECT
         ps4/platform_ps4.c
@@ -123,8 +133,35 @@ if(UV_COMPILE_B2_PROBE OR UV_BUILD_B2_PROBE_APP)
     target_compile_definitions(uv_b2_probe_objects PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
     if(UV_BUILD_B2_PROBE_APP)
         add_executable(uv_b2_fault_probe $<TARGET_OBJECTS:uv_b2_probe_objects>)
-        ps4_kit_app(uv_b2_fault_probe)
-        uv_stage_ps4_icon(uv_b2_fault_probe)
+        uv_ps4_kit_app(uv_b2_fault_probe)
+    endif()
+endif()
+
+# Asset-free D1 frontend bring-up app: boot trace, /data/uncharted-ps4 dirs,
+# platform smoke check, and VideoOut clear on buffer slots 12-13.
+option(UV_COMPILE_D1_FRONTEND "Compile the minimal D1 PS4 frontend" OFF)
+option(UV_BUILD_D1_APP "Link the minimal D1 PS4 boot app" OFF)
+if(UV_COMPILE_D1_FRONTEND OR UV_BUILD_D1_APP)
+    add_library(uv_d1_objects OBJECT
+        ps4/platform_ps4.c
+        ps4/frontend/ps4_main.c)
+    target_include_directories(uv_d1_objects PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
+        ${PS4_KIT_DIR}/runtime)
+    target_compile_options(uv_d1_objects PRIVATE
+        -nostdinc
+        "-isystem${UV_PS4_SYSROOT}/libc-overlay"
+        "-isystem${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+        "-isystem${_uv_openorbis}/include"
+        "-isystem${_uv_resource}/include"
+        -ffp-contract=off -march=btver2)
+    target_compile_definitions(uv_d1_objects PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
+    if(UV_BUILD_D1_APP)
+        add_executable(uv_d1_boot $<TARGET_OBJECTS:uv_d1_objects>)
+        target_link_libraries(uv_d1_boot PRIVATE -lSceVideoOut)
+        uv_ps4_kit_app(uv_d1_boot)
     endif()
 endif()
 

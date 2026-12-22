@@ -14,9 +14,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/types.h>
+#include <time.h>
 
 #include "sce_kernel.h"
 #include "signal_context.h"
+
+#ifndef CLOCK_PROCESS_CPUTIME_ID
+/* FreeBSD / Orbis value (matches ps4-kit's libc overlay time.h). */
+#define CLOCK_PROCESS_CPUTIME_ID 15
+#endif
 
 /* Protection bits as the kernel takes them. */
 #define UV_PROT_NONE 0x00
@@ -235,14 +241,36 @@ void plat_set_crash_handler(PlatCrashFn fn) {
     (void)uv_install_fault_dispatch();
 }
 
-/* ---------------------------------------------------------------- diagnostics (B3 stubs) */
+/* ---------------------------------------------------------------- diagnostics (B3) */
+
+/* Optional ps4-kit diagnostic hook (ps4_kit_diag.h). Writes call-checked return addresses to
+ * boot-trace.log without relying on frame pointers, which are omitted at -O2. */
+extern void ps4_trace_callers(const char *what) __attribute__((weak));
 
 void plat_thread_name(char *buf, size_t n) {
-    if (n) buf[0] = 0; /* names are set through ps4-kit; reading them back is B3 */
+    if (!buf || n == 0) return;
+    buf[0] = '\0';
+    /* libkernel writes up to 32 bytes (NUL-terminated) into the caller's buffer. */
+    char name[40];
+    memset(name, 0, sizeof(name));
+    void *self = scePthreadSelf();
+    if (!self || scePthreadGetname(self, name) != 0) return;
+    name[sizeof(name) - 1] = '\0';
+    size_t len = strlen(name);
+    if (len >= n) len = n - 1;
+    memcpy(buf, name, len);
+    buf[len] = '\0';
 }
 
-void plat_backtrace(FILE *f) {
-    fprintf(f, "    (native backtrace not yet implemented; task B3)\n");
+__attribute__((noinline)) void plat_backtrace(FILE *f) {
+    if (!f) return;
+    void *caller = __builtin_return_address(0);
+    fprintf(f, "    #0  0x%016llx (immediate caller; frame pointers omitted at -O2)\n",
+            (unsigned long long)(uintptr_t)caller);
+    if (ps4_trace_callers) {
+        ps4_trace_callers("uv_backtrace");
+        fprintf(f, "    (full caller scan written to boot-trace.log via ps4-kit)\n");
+    }
 }
 
 /* ---------------------------------------------------------------- time and processors */
@@ -253,8 +281,10 @@ int plat_cpu_count(void) {
 }
 
 double plat_cpu_seconds(void) {
-    /* B3: per-process CPU time is not yet available from the kernel calls in use. */
-    return 0.0;
+    struct timespec ts;
+    memset(&ts, 0, sizeof(ts));
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0.0;
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
 uint64_t plat_now_us(void) {
