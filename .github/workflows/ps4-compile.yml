@@ -127,13 +127,14 @@ jobs:
             echo "## PS4 compile + B2 probe + D1 boot eboot build"
             echo "errors: ${errors}"
             echo "ninja exit: ${rc}"
+            ls -lh build/uv_b2_fault_probe_eboot/eboot.bin build/uv_d1_boot_eboot/eboot.bin 2>&1 || true
             echo
             echo '```'
             grep "error:" build.log | grep -v "ld.lld: error:" | sed 's#^.*/src/#src/#' | sort | uniq -c | sort -nr | head -200
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           grep "error:" build.log | grep -v "ld.lld: error:" | head -300 || true
-          [ "${errors}" = "0" ]
+          [ "${errors}" = "0" ] && [ -f build/uv_b2_fault_probe_eboot/eboot.bin ] && [ -f build/uv_d1_boot_eboot/eboot.bin ]
 
       - uses: actions/upload-artifact@v4
         if: always()
