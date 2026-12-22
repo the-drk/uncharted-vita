@@ -128,6 +128,35 @@ if(UV_COMPILE_B2_PROBE OR UV_BUILD_B2_PROBE_APP)
     endif()
 endif()
 
+# Asset-free D1 frontend bring-up app: boot trace, /data/uncharted-ps4 dirs,
+# platform smoke check, and VideoOut clear on buffer slots 12-13.
+option(UV_COMPILE_D1_FRONTEND "Compile the minimal D1 PS4 frontend" OFF)
+option(UV_BUILD_D1_APP "Link the minimal D1 PS4 boot app" OFF)
+if(UV_COMPILE_D1_FRONTEND OR UV_BUILD_D1_APP)
+    add_library(uv_d1_objects OBJECT
+        ps4/platform_ps4.c
+        ps4/frontend/ps4_main.c)
+    target_include_directories(uv_d1_objects PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
+        ${PS4_KIT_DIR}/runtime)
+    target_compile_options(uv_d1_objects PRIVATE
+        -nostdinc
+        "-isystem${UV_PS4_SYSROOT}/libc-overlay"
+        "-isystem${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+        "-isystem${_uv_openorbis}/include"
+        "-isystem${_uv_resource}/include"
+        -ffp-contract=off -march=btver2)
+    target_compile_definitions(uv_d1_objects PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
+    if(UV_BUILD_D1_APP)
+        add_executable(uv_d1_boot $<TARGET_OBJECTS:uv_d1_objects>)
+        target_link_libraries(uv_d1_boot PRIVATE -lSceVideoOut)
+        ps4_kit_app(uv_d1_boot)
+        uv_stage_ps4_icon(uv_d1_boot)
+    endif()
+endif()
+
 option(UV_BUILD_APP "Link the app (needs the PS4 sysroot, Mesa and the frontend)" OFF)
 if(UV_BUILD_APP)
     add_executable(uncharted_vita $<TARGET_OBJECTS:uv_runtime>)
