@@ -63,6 +63,14 @@ jobs:
           clang-21 -std=c11 -Wall -Wextra -Werror -I. tests/ps4/signal_context_test.c -o "$RUNNER_TEMP/uv-signal-context-test"
           "$RUNNER_TEMP/uv-signal-context-test"
 
+      - name: SDL_GPU to Vulkan format table test (host)
+        run: |
+          set -eu
+          clang-21 -std=c11 -Wall -Wextra -Werror -I. -I"$UV_SDL3_INCLUDE" \
+            ps4/gpu/uv_vk_formats.c tests/ps4/vk_format_table_test.c \
+            -o "$RUNNER_TEMP/uv-vk-format-test"
+          "$RUNNER_TEMP/uv-vk-format-test"
+
       - name: OpenOrbis SDK
         uses: ./.github/actions/openorbis
 
@@ -110,15 +118,15 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
             -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" -DUV_ZLIB_INCLUDE="$UV_ZLIB_INCLUDE" -DUV_PS4_SYSROOT="$PS4_SYSROOT" \
             -DPS4_KIT_NETFS=OFF \
-            -DUV_BUILD_B2_PROBE_APP=ON -DUV_BUILD_D1_APP=ON > configure.log 2>&1; then
+            -DUV_BUILD_B2_PROBE_APP=ON -DUV_BUILD_D1_APP=ON -DUV_COMPILE_SUBSYSTEMS=ON > configure.log 2>&1; then
             grep -E "Error|error" -A4 configure.log | head -120
             exit 1
           fi
 
-      - name: Build runtime, B2 probe, and D1 boot app (every error is kept)
+      - name: Build runtime, B2 probe, D1 boot app, and E5/F1/G1 subsystems (every error is kept)
         run: |
           set +e
-          ninja -C build -k 0 uv_runtime uv_b2_fault_probe uv_b2_fault_probe_eboot uv_d1_boot uv_d1_boot_eboot > build.log 2>&1
+          ninja -C build -k 0 uv_runtime uv_ps4_subsystems uv_b2_fault_probe uv_b2_fault_probe_eboot uv_d1_boot uv_d1_boot_eboot > build.log 2>&1
           rc=$?
           set -e
           # Link errors (ld.lld) are kept apart: the compile is the check; linking needs the frontend and the sysroot.
