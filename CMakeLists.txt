@@ -172,10 +172,12 @@ if(UV_COMPILE_SUBSYSTEMS)
         ps4/gpu/uv_vk_formats.c
         ps4/audio/uv_audio_ps4.c
         ps4/input/uv_pad_ps4.c
-        ps4/input/uv_vita_input.c)
+        ps4/input/uv_vita_input.c
+        ps4/frontend/uv_frontend_bridge.c)
     target_include_directories(uv_ps4_subsystems PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${PS4_KIT_DIR}/runtime
         ${UV_SDL3_INCLUDE})
     target_compile_options(uv_ps4_subsystems PRIVATE
         -nostdinc
@@ -195,7 +197,8 @@ if(UV_BUILD_E5_VK_PROBE_APP)
         ps4/platform_ps4.c
         ps4/frontend/ps4_main.c
         ps4/gpu/uv_vk_formats.c
-        ps4/gpu/uv_vk_probe.cpp)
+        ps4/gpu/uv_vk_probe.cpp
+        ps4/gpu/uv_vk_shim.cpp)
     target_include_directories(uv_e5_vk_probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
@@ -207,7 +210,7 @@ if(UV_BUILD_E5_VK_PROBE_APP)
     target_compile_definitions(uv_e5_vk_probe PRIVATE
         _POSIX_THREAD_SAFE_FUNCTIONS
         UV_ENABLE_E5_VK_PROBE=1)
-    set_source_files_properties(ps4/gpu/uv_vk_probe.cpp PROPERTIES
+    set_source_files_properties(ps4/gpu/uv_vk_probe.cpp ps4/gpu/uv_vk_shim.cpp PROPERTIES
         COMPILE_OPTIONS "-std=c++20")
     ps4_kit_link_mesa(uv_e5_vk_probe)
     uv_ps4_kit_app(uv_e5_vk_probe)
