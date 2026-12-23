@@ -66,6 +66,17 @@ struct UvVkDevice {
     PFN_vkBindBufferMemory vkBindBufferMemory = nullptr;
     PFN_vkMapMemory vkMapMemory = nullptr;
     PFN_vkUnmapMemory vkUnmapMemory = nullptr;
+    PFN_vkCreateImage vkCreateImage = nullptr;
+    PFN_vkDestroyImage vkDestroyImage = nullptr;
+    PFN_vkGetImageMemoryRequirements vkGetImageMemoryRequirements = nullptr;
+    PFN_vkBindImageMemory vkBindImageMemory = nullptr;
+    PFN_vkCreateImageView vkCreateImageView = nullptr;
+    PFN_vkDestroyImageView vkDestroyImageView = nullptr;
+    PFN_vkCreateSampler vkCreateSampler = nullptr;
+    PFN_vkDestroySampler vkDestroySampler = nullptr;
+    PFN_vkCreateShaderModule vkCreateShaderModule = nullptr;
+    PFN_vkDestroyShaderModule vkDestroyShaderModule = nullptr;
+    PFN_vkCmdCopyBuffer vkCmdCopyBuffer = nullptr;
 };
 
 struct UvVkCommandBuffer {
@@ -83,6 +94,34 @@ struct UvVkTransferBuffer {
     VkDeviceMemory memory = VK_NULL_HANDLE;
     uint32_t size = 0;
     void *mapped = nullptr;
+};
+
+struct UvVkBuffer {
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    uint32_t size = 0;
+    SDL_GPUBufferUsageFlags usage = 0;
+};
+
+struct UvVkTexture {
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    uint32_t vk_format = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t layers = 1;
+    uint32_t mip_levels = 1;
+};
+
+struct UvVkSampler {
+    VkSampler handle = VK_NULL_HANDLE;
+};
+
+struct UvVkShader {
+    VkShaderModule module = VK_NULL_HANDLE;
+    SDL_GPUShaderStage stage = SDL_GPU_SHADERSTAGE_VERTEX;
+    const char *entry = "main";
 };
 
 namespace {
@@ -237,7 +276,18 @@ extern "C" UvVkDevice *uv_vk_create_device(SDL_GPUShaderFormat formats, bool deb
         load_dev(dev, "vkFreeMemory", dev->vkFreeMemory) &&
         load_dev(dev, "vkBindBufferMemory", dev->vkBindBufferMemory) &&
         load_dev(dev, "vkMapMemory", dev->vkMapMemory) &&
-        load_dev(dev, "vkUnmapMemory", dev->vkUnmapMemory);
+        load_dev(dev, "vkUnmapMemory", dev->vkUnmapMemory) &&
+        load_dev(dev, "vkCreateImage", dev->vkCreateImage) &&
+        load_dev(dev, "vkDestroyImage", dev->vkDestroyImage) &&
+        load_dev(dev, "vkGetImageMemoryRequirements", dev->vkGetImageMemoryRequirements) &&
+        load_dev(dev, "vkBindImageMemory", dev->vkBindImageMemory) &&
+        load_dev(dev, "vkCreateImageView", dev->vkCreateImageView) &&
+        load_dev(dev, "vkDestroyImageView", dev->vkDestroyImageView) &&
+        load_dev(dev, "vkCreateSampler", dev->vkCreateSampler) &&
+        load_dev(dev, "vkDestroySampler", dev->vkDestroySampler) &&
+        load_dev(dev, "vkCreateShaderModule", dev->vkCreateShaderModule) &&
+        load_dev(dev, "vkDestroyShaderModule", dev->vkDestroyShaderModule) &&
+        load_dev(dev, "vkCmdCopyBuffer", dev->vkCmdCopyBuffer);
     if (!ok) {
         ps4_boot_trace("e5-shim: missing device entry point");
         uv_vk_destroy_device(dev);
@@ -463,4 +513,248 @@ extern "C" void uv_vk_release_transfer_buffer(UvVkDevice *dev, UvVkTransferBuffe
     if (tb->buffer) dev->vkDestroyBuffer(dev->device, tb->buffer, nullptr);
     if (tb->memory) dev->vkFreeMemory(dev->device, tb->memory, nullptr);
     delete tb;
+}
+
+extern "C" UvVkBuffer *uv_vk_create_buffer(UvVkDevice *dev, const SDL_GPUBufferCreateInfo *info) {
+    if (!dev || !info || info->size == 0) return nullptr;
+    auto *buf = new (std::nothrow) UvVkBuffer();
+    if (!buf) return nullptr;
+    buf->size = info->size;
+    buf->usage = info->usage;
+
+    VkBufferUsageFlags usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (info->usage & SDL_GPU_BUFFERUSAGE_INDEX)
+        usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    if (info->usage & SDL_GPU_BUFFERUSAGE_VERTEX)
+        usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    if (info->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ)
+        usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+
+    VkBufferCreateInfo bci{};
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = info->size;
+    bci.usage = usage;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    if (dev->vkCreateBuffer(dev->device, &bci, nullptr, &buf->buffer) != VK_SUCCESS) {
+        delete buf;
+        return nullptr;
+    }
+
+    VkMemoryRequirements req{};
+    dev->vkGetBufferMemoryRequirements(dev->device, buf->buffer, &req);
+    uint32_t type = find_memory_type(dev->mem_props, req.memoryTypeBits,
+                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (type == UINT32_MAX) {
+        type = find_memory_type(dev->mem_props, req.memoryTypeBits, 0);
+    }
+    if (type == UINT32_MAX) {
+        dev->vkDestroyBuffer(dev->device, buf->buffer, nullptr);
+        delete buf;
+        return nullptr;
+    }
+
+    VkMemoryAllocateInfo mai{};
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = type;
+    if (dev->vkAllocateMemory(dev->device, &mai, nullptr, &buf->memory) != VK_SUCCESS ||
+        dev->vkBindBufferMemory(dev->device, buf->buffer, buf->memory, 0) != VK_SUCCESS) {
+        if (buf->memory) dev->vkFreeMemory(dev->device, buf->memory, nullptr);
+        dev->vkDestroyBuffer(dev->device, buf->buffer, nullptr);
+        delete buf;
+        return nullptr;
+    }
+    return buf;
+}
+
+extern "C" void uv_vk_release_buffer(UvVkDevice *dev, UvVkBuffer *buf) {
+    if (!dev || !buf) return;
+    if (buf->buffer) dev->vkDestroyBuffer(dev->device, buf->buffer, nullptr);
+    if (buf->memory) dev->vkFreeMemory(dev->device, buf->memory, nullptr);
+    delete buf;
+}
+
+extern "C" UvVkTexture *uv_vk_create_texture(UvVkDevice *dev, const SDL_GPUTextureCreateInfo *info) {
+    if (!dev || !info || info->width == 0 || info->height == 0) return nullptr;
+    const uint32_t vk_fmt = uv_vk_resolve_texture_format(info->format);
+    if (vk_fmt == 0) return nullptr;
+    const UvVkFormatInfo *finfo = uv_vk_format_info(info->format);
+
+    auto *tex = new (std::nothrow) UvVkTexture();
+    if (!tex) return nullptr;
+    tex->vk_format = vk_fmt;
+    tex->width = info->width;
+    tex->height = info->height;
+    tex->layers = info->layer_count_or_depth ? info->layer_count_or_depth : 1u;
+    tex->mip_levels = info->num_levels ? info->num_levels : 1u;
+
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (info->usage & SDL_GPU_TEXTUREUSAGE_SAMPLER)
+        usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (info->usage & SDL_GPU_TEXTUREUSAGE_COLOR_TARGET)
+        usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (info->usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
+        usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+
+    VkImageCreateInfo ici{};
+    ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.format = static_cast<VkFormat>(vk_fmt);
+    ici.extent = {tex->width, tex->height, 1u};
+    ici.mipLevels = tex->mip_levels;
+    ici.arrayLayers = tex->layers;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = usage;
+    ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    if (dev->vkCreateImage(dev->device, &ici, nullptr, &tex->image) != VK_SUCCESS) {
+        delete tex;
+        return nullptr;
+    }
+
+    VkMemoryRequirements req{};
+    dev->vkGetImageMemoryRequirements(dev->device, tex->image, &req);
+    uint32_t type = find_memory_type(dev->mem_props, req.memoryTypeBits,
+                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (type == UINT32_MAX) {
+        type = find_memory_type(dev->mem_props, req.memoryTypeBits, 0);
+    }
+    if (type == UINT32_MAX) {
+        dev->vkDestroyImage(dev->device, tex->image, nullptr);
+        delete tex;
+        return nullptr;
+    }
+
+    VkMemoryAllocateInfo mai{};
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = type;
+    if (dev->vkAllocateMemory(dev->device, &mai, nullptr, &tex->memory) != VK_SUCCESS ||
+        dev->vkBindImageMemory(dev->device, tex->image, tex->memory, 0) != VK_SUCCESS) {
+        if (tex->memory) dev->vkFreeMemory(dev->device, tex->memory, nullptr);
+        dev->vkDestroyImage(dev->device, tex->image, nullptr);
+        delete tex;
+        return nullptr;
+    }
+
+    VkImageViewCreateInfo vci{};
+    vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vci.image = tex->image;
+    vci.viewType = (info->type == SDL_GPU_TEXTURETYPE_2D_ARRAY || tex->layers > 1u)
+                       ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
+                       : VK_IMAGE_VIEW_TYPE_2D;
+    vci.format = static_cast<VkFormat>(vk_fmt);
+    vci.subresourceRange.aspectMask = finfo->is_depth_stencil
+                                          ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+                                          : VK_IMAGE_ASPECT_COLOR_BIT;
+    vci.subresourceRange.baseMipLevel = 0;
+    vci.subresourceRange.levelCount = tex->mip_levels;
+    vci.subresourceRange.baseArrayLayer = 0;
+    vci.subresourceRange.layerCount = tex->layers;
+    if (dev->vkCreateImageView(dev->device, &vci, nullptr, &tex->view) != VK_SUCCESS) {
+        dev->vkFreeMemory(dev->device, tex->memory, nullptr);
+        dev->vkDestroyImage(dev->device, tex->image, nullptr);
+        delete tex;
+        return nullptr;
+    }
+    return tex;
+}
+
+extern "C" void uv_vk_release_texture(UvVkDevice *dev, UvVkTexture *tex) {
+    if (!dev || !tex) return;
+    if (tex->view) dev->vkDestroyImageView(dev->device, tex->view, nullptr);
+    if (tex->image) dev->vkDestroyImage(dev->device, tex->image, nullptr);
+    if (tex->memory) dev->vkFreeMemory(dev->device, tex->memory, nullptr);
+    delete tex;
+}
+
+extern "C" UvVkSampler *uv_vk_create_sampler(UvVkDevice *dev, const SDL_GPUSamplerCreateInfo *info) {
+    if (!dev || !info) return nullptr;
+    auto *smp = new (std::nothrow) UvVkSampler();
+    if (!smp) return nullptr;
+
+    VkSamplerCreateInfo sci{};
+    sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sci.magFilter = static_cast<VkFilter>(uv_vk_filter(info->mag_filter));
+    sci.minFilter = static_cast<VkFilter>(uv_vk_filter(info->min_filter));
+    sci.mipmapMode = static_cast<VkSamplerMipmapMode>(uv_vk_mipmap_mode(info->mipmap_mode));
+    sci.addressModeU = static_cast<VkSamplerAddressMode>(uv_vk_address_mode(info->address_mode_u));
+    sci.addressModeV = static_cast<VkSamplerAddressMode>(uv_vk_address_mode(info->address_mode_v));
+    sci.addressModeW = static_cast<VkSamplerAddressMode>(uv_vk_address_mode(info->address_mode_w));
+    sci.mipLodBias = info->mip_lod_bias;
+    sci.anisotropyEnable = info->enable_anisotropy ? VK_TRUE : VK_FALSE;
+    sci.maxAnisotropy = info->max_anisotropy;
+    sci.compareEnable = info->enable_compare ? VK_TRUE : VK_FALSE;
+    sci.compareOp = static_cast<VkCompareOp>(uv_vk_compare_op(info->compare_op));
+    sci.minLod = info->min_lod;
+    sci.maxLod = info->max_lod;
+    sci.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+
+    if (dev->vkCreateSampler(dev->device, &sci, nullptr, &smp->handle) != VK_SUCCESS) {
+        delete smp;
+        return nullptr;
+    }
+    return smp;
+}
+
+extern "C" void uv_vk_release_sampler(UvVkDevice *dev, UvVkSampler *smp) {
+    if (!dev || !smp) return;
+    if (smp->handle) dev->vkDestroySampler(dev->device, smp->handle, nullptr);
+    delete smp;
+}
+
+extern "C" UvVkShader *uv_vk_create_shader(UvVkDevice *dev, const SDL_GPUShaderCreateInfo *info) {
+    if (!dev || !info || !info->code || info->code_size == 0 || (info->code_size & 3u) != 0)
+        return nullptr;
+    if (!(info->format & SDL_GPU_SHADERFORMAT_SPIRV))
+        return nullptr;
+
+    auto *sh = new (std::nothrow) UvVkShader();
+    if (!sh) return nullptr;
+    sh->stage = info->stage;
+    sh->entry = info->entrypoint ? info->entrypoint : "main";
+
+    VkShaderModuleCreateInfo smci{};
+    smci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    smci.codeSize = info->code_size;
+    smci.pCode = reinterpret_cast<const uint32_t *>(info->code);
+
+    if (dev->vkCreateShaderModule(dev->device, &smci, nullptr, &sh->module) != VK_SUCCESS) {
+        delete sh;
+        return nullptr;
+    }
+    return sh;
+}
+
+extern "C" void uv_vk_release_shader(UvVkDevice *dev, UvVkShader *sh) {
+    if (!dev || !sh) return;
+    if (sh->module) dev->vkDestroyShaderModule(dev->device, sh->module, nullptr);
+    delete sh;
+}
+
+extern "C" void uv_vk_cmd_upload_buffer(UvVkCommandBuffer *cmd,
+                                        UvVkTransferBuffer *src, uint32_t src_offset,
+                                        UvVkBuffer *dst, uint32_t dst_offset,
+                                        uint32_t size) {
+    if (!cmd || !cmd->recording || !src || !dst || size == 0) return;
+    VkBufferCopy region{};
+    region.srcOffset = src_offset;
+    region.dstOffset = dst_offset;
+    region.size = size;
+    cmd->dev->vkCmdCopyBuffer(cmd->handle, src->buffer, dst->buffer, 1, &region);
+}
+
+extern "C" void uv_vk_cmd_download_buffer(UvVkCommandBuffer *cmd,
+                                          UvVkBuffer *src, uint32_t src_offset,
+                                          UvVkTransferBuffer *dst, uint32_t dst_offset,
+                                          uint32_t size) {
+    if (!cmd || !cmd->recording || !src || !dst || size == 0) return;
+    VkBufferCopy region{};
+    region.srcOffset = src_offset;
+    region.dstOffset = dst_offset;
+    region.size = size;
+    cmd->dev->vkCmdCopyBuffer(cmd->handle, src->buffer, dst->buffer, 1, &region);
 }
