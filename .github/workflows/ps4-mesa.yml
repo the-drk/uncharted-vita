@@ -8,6 +8,7 @@ on:
     paths:
       - UPSTREAMS.md
       - .github/workflows/ps4-mesa.yml
+      - ps4/gpu/**
   workflow_dispatch:
 
 permissions:
@@ -111,3 +112,49 @@ jobs:
           name: ps4-mesa-log
           if-no-files-found: ignore
           path: ${{ runner.temp }}/mesa.log
+
+      - name: SDL 3.4.20 headers (checked against the pin)
+        run: |
+          set -eu
+          url="https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz"
+          want="f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f"
+          mkdir -p "$RUNNER_TEMP/sdl3"
+          curl --fail --location --retry 5 --retry-all-errors --output "$RUNNER_TEMP/sdl3/sdl3.tgz" "$url"
+          echo "${want}  $RUNNER_TEMP/sdl3/sdl3.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/sdl3/sdl3.tgz" -C "$RUNNER_TEMP/sdl3"
+          echo "UV_SDL3_INCLUDE=$RUNNER_TEMP/sdl3/SDL3-3.4.20/include" >> "$GITHUB_ENV"
+
+      - name: Build and package E5 Vulkan probe (UVIT00003)
+        env:
+          OPENORBIS: /opt/pacbrew/ps4/openorbis
+          PS4_SYSROOT: ${{ runner.temp }}/ps4kit-build/sysroot
+          PS4_MESA_BUILD: ${{ runner.temp }}/ps4kit-build/build/mesa
+        run: |
+          set -eu
+          sudo apt-get install -y -qq librsvg2-bin
+          scripts/import-abyssport.sh
+          cmake -S . -B build-e5 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/upstream/ps4-kit/toolchain/ps4-kit-toolchain.cmake" \
+            -DUV_SDL3_INCLUDE="$UV_SDL3_INCLUDE" \
+            -DUV_PS4_SYSROOT="$PS4_SYSROOT" \
+            -DPS4_MESA_BUILD="$PS4_MESA_BUILD" \
+            -DPS4_KIT_NETFS=OFF \
+            -DUV_BUILD_E5_VK_PROBE_APP=ON
+          ninja -C build-e5 uv_e5_vk_probe uv_e5_vk_probe_eboot
+          test -f build-e5/uv_e5_vk_probe_eboot/eboot.bin
+          chmod +x scripts/package-probe.sh upstream/ps4-kit/scripts/make-pkg.sh
+          mkdir -p out
+          scripts/package-probe.sh build-e5/uv_e5_vk_probe_eboot/eboot.bin UVIT00003 "UV E5 VK Probe" 00.01 UVE5VKPROBE out
+          ls -lh out/*.pkg
+
+      - name: Upload E5 Vulkan probe PKG
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e5-vk-probe-pkg
+          if-no-files-found: warn
+          path: |
+            out/*.pkg
+            build-e5/uv_e5_vk_probe_eboot/eboot.bin
+            build-e5/uv_e5_vk_probe_eboot/uv_e5_vk_probe.oelf
