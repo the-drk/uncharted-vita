@@ -77,6 +77,27 @@ struct UvVkDevice {
     PFN_vkCreateShaderModule vkCreateShaderModule = nullptr;
     PFN_vkDestroyShaderModule vkDestroyShaderModule = nullptr;
     PFN_vkCmdCopyBuffer vkCmdCopyBuffer = nullptr;
+    PFN_vkCmdCopyBufferToImage vkCmdCopyBufferToImage = nullptr;
+    PFN_vkCmdCopyImageToBuffer vkCmdCopyImageToBuffer = nullptr;
+    PFN_vkCmdCopyImage vkCmdCopyImage = nullptr;
+    PFN_vkCmdPipelineBarrier vkCmdPipelineBarrier = nullptr;
+    PFN_vkCreateRenderPass vkCreateRenderPass = nullptr;
+    PFN_vkDestroyRenderPass vkDestroyRenderPass = nullptr;
+    PFN_vkCreateFramebuffer vkCreateFramebuffer = nullptr;
+    PFN_vkDestroyFramebuffer vkDestroyFramebuffer = nullptr;
+    PFN_vkCmdBeginRenderPass vkCmdBeginRenderPass = nullptr;
+    PFN_vkCmdEndRenderPass vkCmdEndRenderPass = nullptr;
+    PFN_vkCreatePipelineLayout vkCreatePipelineLayout = nullptr;
+    PFN_vkDestroyPipelineLayout vkDestroyPipelineLayout = nullptr;
+    PFN_vkCreateGraphicsPipelines vkCreateGraphicsPipelines = nullptr;
+    PFN_vkDestroyPipeline vkDestroyPipeline = nullptr;
+    PFN_vkCmdBindPipeline vkCmdBindPipeline = nullptr;
+    PFN_vkCmdBindIndexBuffer vkCmdBindIndexBuffer = nullptr;
+    PFN_vkCmdSetViewport vkCmdSetViewport = nullptr;
+    PFN_vkCmdSetScissor vkCmdSetScissor = nullptr;
+    PFN_vkCmdSetStencilReference vkCmdSetStencilReference = nullptr;
+    PFN_vkCmdDraw vkCmdDraw = nullptr;
+    PFN_vkCmdDrawIndexed vkCmdDrawIndexed = nullptr;
 };
 
 struct UvVkCommandBuffer {
@@ -112,6 +133,8 @@ struct UvVkTexture {
     uint32_t height = 0;
     uint32_t layers = 1;
     uint32_t mip_levels = 1;
+    bool is_depth_stencil = false;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
 
 struct UvVkSampler {
@@ -122,6 +145,18 @@ struct UvVkShader {
     VkShaderModule module = VK_NULL_HANDLE;
     SDL_GPUShaderStage stage = SDL_GPU_SHADERSTAGE_VERTEX;
     const char *entry = "main";
+};
+
+struct UvVkGraphicsPipeline {
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkRenderPass compat_rp = VK_NULL_HANDLE;
+    VkPipeline handle = VK_NULL_HANDLE;
+};
+
+struct UvVkRenderPass {
+    UvVkCommandBuffer *cmd = nullptr;
+    VkRenderPass rp = VK_NULL_HANDLE;
+    VkFramebuffer fb = VK_NULL_HANDLE;
 };
 
 namespace {
@@ -287,7 +322,28 @@ extern "C" UvVkDevice *uv_vk_create_device(SDL_GPUShaderFormat formats, bool deb
         load_dev(dev, "vkDestroySampler", dev->vkDestroySampler) &&
         load_dev(dev, "vkCreateShaderModule", dev->vkCreateShaderModule) &&
         load_dev(dev, "vkDestroyShaderModule", dev->vkDestroyShaderModule) &&
-        load_dev(dev, "vkCmdCopyBuffer", dev->vkCmdCopyBuffer);
+        load_dev(dev, "vkCmdCopyBuffer", dev->vkCmdCopyBuffer) &&
+        load_dev(dev, "vkCmdCopyBufferToImage", dev->vkCmdCopyBufferToImage) &&
+        load_dev(dev, "vkCmdCopyImageToBuffer", dev->vkCmdCopyImageToBuffer) &&
+        load_dev(dev, "vkCmdCopyImage", dev->vkCmdCopyImage) &&
+        load_dev(dev, "vkCmdPipelineBarrier", dev->vkCmdPipelineBarrier) &&
+        load_dev(dev, "vkCreateRenderPass", dev->vkCreateRenderPass) &&
+        load_dev(dev, "vkDestroyRenderPass", dev->vkDestroyRenderPass) &&
+        load_dev(dev, "vkCreateFramebuffer", dev->vkCreateFramebuffer) &&
+        load_dev(dev, "vkDestroyFramebuffer", dev->vkDestroyFramebuffer) &&
+        load_dev(dev, "vkCmdBeginRenderPass", dev->vkCmdBeginRenderPass) &&
+        load_dev(dev, "vkCmdEndRenderPass", dev->vkCmdEndRenderPass) &&
+        load_dev(dev, "vkCreatePipelineLayout", dev->vkCreatePipelineLayout) &&
+        load_dev(dev, "vkDestroyPipelineLayout", dev->vkDestroyPipelineLayout) &&
+        load_dev(dev, "vkCreateGraphicsPipelines", dev->vkCreateGraphicsPipelines) &&
+        load_dev(dev, "vkDestroyPipeline", dev->vkDestroyPipeline) &&
+        load_dev(dev, "vkCmdBindPipeline", dev->vkCmdBindPipeline) &&
+        load_dev(dev, "vkCmdBindIndexBuffer", dev->vkCmdBindIndexBuffer) &&
+        load_dev(dev, "vkCmdSetViewport", dev->vkCmdSetViewport) &&
+        load_dev(dev, "vkCmdSetScissor", dev->vkCmdSetScissor) &&
+        load_dev(dev, "vkCmdSetStencilReference", dev->vkCmdSetStencilReference) &&
+        load_dev(dev, "vkCmdDraw", dev->vkCmdDraw) &&
+        load_dev(dev, "vkCmdDrawIndexed", dev->vkCmdDrawIndexed);
     if (!ok) {
         ps4_boot_trace("e5-shim: missing device entry point");
         uv_vk_destroy_device(dev);
@@ -588,6 +644,7 @@ extern "C" UvVkTexture *uv_vk_create_texture(UvVkDevice *dev, const SDL_GPUTextu
     tex->height = info->height;
     tex->layers = info->layer_count_or_depth ? info->layer_count_or_depth : 1u;
     tex->mip_levels = info->num_levels ? info->num_levels : 1u;
+    tex->is_depth_stencil = finfo->is_depth_stencil != 0;
 
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (info->usage & SDL_GPU_TEXTUREUSAGE_SAMPLER)
@@ -757,4 +814,488 @@ extern "C" void uv_vk_cmd_download_buffer(UvVkCommandBuffer *cmd,
     region.dstOffset = dst_offset;
     region.size = size;
     cmd->dev->vkCmdCopyBuffer(cmd->handle, src->buffer, dst->buffer, 1, &region);
+}
+
+static void uv_vk_transition_image(UvVkCommandBuffer *cmd, UvVkTexture *tex,
+                                   VkImageLayout new_layout) {
+    if (!cmd || !tex || tex->layout == new_layout) return;
+    VkImageMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = tex->layout;
+    barrier.newLayout = new_layout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = tex->image;
+    barrier.subresourceRange.aspectMask =
+        tex->is_depth_stencil ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+                              : VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.baseMipLevel = 0;
+    barrier.subresourceRange.levelCount = tex->mip_levels;
+    barrier.subresourceRange.baseArrayLayer = 0;
+    barrier.subresourceRange.layerCount = tex->layers;
+    barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    cmd->dev->vkCmdPipelineBarrier(cmd->handle,
+                                   VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                   VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                   0, 0, nullptr, 0, nullptr, 1, &barrier);
+    tex->layout = new_layout;
+}
+
+extern "C" void uv_vk_cmd_upload_texture(UvVkCommandBuffer *cmd,
+                                         const SDL_GPUTextureTransferInfo *src,
+                                         const SDL_GPUTextureRegion *dst,
+                                         bool cycle) {
+    (void)cycle;
+    if (!cmd || !cmd->recording || !src || !dst) return;
+    auto *tb = reinterpret_cast<UvVkTransferBuffer *>(src->transfer_buffer);
+    auto *tex = reinterpret_cast<UvVkTexture *>(dst->texture);
+    if (!tb || !tex) return;
+
+    uv_vk_transition_image(cmd, tex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+    VkBufferImageCopy region{};
+    region.bufferOffset = src->offset;
+    region.bufferRowLength = src->pixels_per_row;
+    region.bufferImageHeight = src->rows_per_layer;
+    region.imageSubresource.aspectMask =
+        tex->is_depth_stencil ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.mipLevel = dst->mip_level;
+    region.imageSubresource.baseArrayLayer = dst->layer;
+    region.imageSubresource.layerCount = 1;
+    region.imageOffset = {static_cast<int32_t>(dst->x), static_cast<int32_t>(dst->y),
+                          static_cast<int32_t>(dst->z)};
+    region.imageExtent = {dst->w ? dst->w : tex->width, dst->h ? dst->h : tex->height,
+                          dst->d ? dst->d : 1u};
+    cmd->dev->vkCmdCopyBufferToImage(cmd->handle, tb->buffer, tex->image,
+                                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    uv_vk_transition_image(cmd, tex, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+}
+
+extern "C" void uv_vk_cmd_download_texture(UvVkCommandBuffer *cmd,
+                                           const SDL_GPUTextureRegion *src,
+                                           const SDL_GPUTextureTransferInfo *dst) {
+    if (!cmd || !cmd->recording || !src || !dst) return;
+    auto *tex = reinterpret_cast<UvVkTexture *>(src->texture);
+    auto *tb = reinterpret_cast<UvVkTransferBuffer *>(dst->transfer_buffer);
+    if (!tex || !tb) return;
+
+    uv_vk_transition_image(cmd, tex, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+
+    VkBufferImageCopy region{};
+    region.bufferOffset = dst->offset;
+    region.bufferRowLength = dst->pixels_per_row;
+    region.bufferImageHeight = dst->rows_per_layer;
+    region.imageSubresource.aspectMask =
+        tex->is_depth_stencil ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.mipLevel = src->mip_level;
+    region.imageSubresource.baseArrayLayer = src->layer;
+    region.imageSubresource.layerCount = 1;
+    region.imageOffset = {static_cast<int32_t>(src->x), static_cast<int32_t>(src->y),
+                          static_cast<int32_t>(src->z)};
+    region.imageExtent = {src->w ? src->w : tex->width, src->h ? src->h : tex->height,
+                          src->d ? src->d : 1u};
+    cmd->dev->vkCmdCopyImageToBuffer(cmd->handle, tex->image,
+                                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tb->buffer, 1, &region);
+}
+
+extern "C" void uv_vk_cmd_copy_texture(UvVkCommandBuffer *cmd,
+                                       const SDL_GPUTextureLocation *src,
+                                       const SDL_GPUTextureLocation *dst,
+                                       uint32_t w, uint32_t h, uint32_t d,
+                                       bool cycle) {
+    (void)cycle;
+    if (!cmd || !cmd->recording || !src || !dst) return;
+    auto *stex = reinterpret_cast<UvVkTexture *>(src->texture);
+    auto *dtex = reinterpret_cast<UvVkTexture *>(dst->texture);
+    if (!stex || !dtex) return;
+
+    uv_vk_transition_image(cmd, stex, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    uv_vk_transition_image(cmd, dtex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+    VkImageCopy region{};
+    region.srcSubresource.aspectMask =
+        stex->is_depth_stencil ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    region.srcSubresource.mipLevel = src->mip_level;
+    region.srcSubresource.baseArrayLayer = src->layer;
+    region.srcSubresource.layerCount = 1;
+    region.srcOffset = {static_cast<int32_t>(src->x), static_cast<int32_t>(src->y),
+                        static_cast<int32_t>(src->z)};
+    region.dstSubresource.aspectMask =
+        dtex->is_depth_stencil ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    region.dstSubresource.mipLevel = dst->mip_level;
+    region.dstSubresource.baseArrayLayer = dst->layer;
+    region.dstSubresource.layerCount = 1;
+    region.dstOffset = {static_cast<int32_t>(dst->x), static_cast<int32_t>(dst->y),
+                        static_cast<int32_t>(dst->z)};
+    region.extent = {w ? w : stex->width, h ? h : stex->height, d ? d : 1u};
+    cmd->dev->vkCmdCopyImage(cmd->handle,
+                             stex->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                             dtex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                             1, &region);
+}
+
+extern "C" UvVkGraphicsPipeline *uv_vk_create_graphics_pipeline(
+    UvVkDevice *dev, const SDL_GPUGraphicsPipelineCreateInfo *info) {
+    if (!dev || !info || !info->vertex_shader || !info->fragment_shader) return nullptr;
+    auto *vs = reinterpret_cast<UvVkShader *>(info->vertex_shader);
+    auto *fs = reinterpret_cast<UvVkShader *>(info->fragment_shader);
+
+    const uint32_t ncolor = info->target_info.num_color_targets;
+    const bool has_ds = info->target_info.has_depth_stencil_target;
+    if (ncolor > 8) return nullptr;
+
+    VkAttachmentDescription atts[9]{};
+    VkAttachmentReference color_refs[8]{};
+    VkPipelineColorBlendAttachmentState blend_atts[8]{};
+
+    for (uint32_t i = 0; i < ncolor; ++i) {
+        const auto &ct = info->target_info.color_target_descriptions[i];
+        atts[i].format = static_cast<VkFormat>(uv_vk_resolve_texture_format(ct.format));
+        atts[i].samples = VK_SAMPLE_COUNT_1_BIT;
+        atts[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        atts[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        atts[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        atts[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        atts[i].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        atts[i].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        color_refs[i] = {i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+
+        blend_atts[i].blendEnable = ct.blend_state.enable_blend ? VK_TRUE : VK_FALSE;
+        blend_atts[i].srcColorBlendFactor =
+            static_cast<VkBlendFactor>(uv_vk_blend_factor(ct.blend_state.src_color_blendfactor));
+        blend_atts[i].dstColorBlendFactor =
+            static_cast<VkBlendFactor>(uv_vk_blend_factor(ct.blend_state.dst_color_blendfactor));
+        blend_atts[i].colorBlendOp =
+            static_cast<VkBlendOp>(uv_vk_blend_op(ct.blend_state.color_blend_op));
+        blend_atts[i].srcAlphaBlendFactor =
+            static_cast<VkBlendFactor>(uv_vk_blend_factor(ct.blend_state.src_alpha_blendfactor));
+        blend_atts[i].dstAlphaBlendFactor =
+            static_cast<VkBlendFactor>(uv_vk_blend_factor(ct.blend_state.dst_alpha_blendfactor));
+        blend_atts[i].alphaBlendOp =
+            static_cast<VkBlendOp>(uv_vk_blend_op(ct.blend_state.alpha_blend_op));
+        blend_atts[i].colorWriteMask =
+            ct.blend_state.enable_color_write_mask
+                ? static_cast<VkColorComponentFlags>(ct.blend_state.color_write_mask)
+                : (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                   VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+    }
+
+    VkAttachmentReference ds_ref{};
+    uint32_t att_count = ncolor;
+    if (has_ds) {
+        atts[att_count].format =
+            static_cast<VkFormat>(uv_vk_resolve_texture_format(info->target_info.depth_stencil_format));
+        atts[att_count].samples = VK_SAMPLE_COUNT_1_BIT;
+        atts[att_count].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        atts[att_count].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        atts[att_count].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        atts[att_count].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
+        atts[att_count].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        atts[att_count].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        ds_ref = {att_count, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+        ++att_count;
+    }
+
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = ncolor;
+    subpass.pColorAttachments = ncolor ? color_refs : nullptr;
+    subpass.pDepthStencilAttachment = has_ds ? &ds_ref : nullptr;
+
+    VkRenderPassCreateInfo rpci{};
+    rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    rpci.attachmentCount = att_count;
+    rpci.pAttachments = atts;
+    rpci.subpassCount = 1;
+    rpci.pSubpasses = &subpass;
+
+    auto *pipe = new (std::nothrow) UvVkGraphicsPipeline();
+    if (!pipe) return nullptr;
+
+    if (dev->vkCreateRenderPass(dev->device, &rpci, nullptr, &pipe->compat_rp) != VK_SUCCESS) {
+        delete pipe;
+        return nullptr;
+    }
+
+    VkPipelineLayoutCreateInfo plci{};
+    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    if (dev->vkCreatePipelineLayout(dev->device, &plci, nullptr, &pipe->layout) != VK_SUCCESS) {
+        dev->vkDestroyRenderPass(dev->device, pipe->compat_rp, nullptr);
+        delete pipe;
+        return nullptr;
+    }
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vs->module;
+    stages[0].pName = vs->entry;
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fs->module;
+    stages[1].pName = fs->entry;
+
+    /* gfx_gpu.c pulls vertices from SSBOs (no vertex-attribute input buffers). */
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo vp{};
+    vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = static_cast<VkCullModeFlags>(uv_vk_cull_mode(info->rasterizer_state.cull_mode));
+    rs.frontFace = (info->rasterizer_state.front_face == SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE)
+                       ? VK_FRONT_FACE_COUNTER_CLOCKWISE
+                       : VK_FRONT_FACE_CLOCKWISE;
+    rs.depthBiasEnable = info->rasterizer_state.enable_depth_bias ? VK_TRUE : VK_FALSE;
+    rs.depthBiasConstantFactor = info->rasterizer_state.depth_bias_constant_factor;
+    rs.depthBiasClamp = info->rasterizer_state.depth_bias_clamp;
+    rs.depthBiasSlopeFactor = info->rasterizer_state.depth_bias_slope_factor;
+    rs.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    ds.depthTestEnable = info->depth_stencil_state.enable_depth_test ? VK_TRUE : VK_FALSE;
+    ds.depthWriteEnable = info->depth_stencil_state.enable_depth_write ? VK_TRUE : VK_FALSE;
+    ds.depthCompareOp = static_cast<VkCompareOp>(uv_vk_compare_op(info->depth_stencil_state.compare_op));
+    ds.stencilTestEnable = info->depth_stencil_state.enable_stencil_test ? VK_TRUE : VK_FALSE;
+    ds.front.failOp = static_cast<VkStencilOp>(uv_vk_stencil_op(info->depth_stencil_state.front_stencil_state.fail_op));
+    ds.front.passOp = static_cast<VkStencilOp>(uv_vk_stencil_op(info->depth_stencil_state.front_stencil_state.pass_op));
+    ds.front.depthFailOp = static_cast<VkStencilOp>(uv_vk_stencil_op(info->depth_stencil_state.front_stencil_state.depth_fail_op));
+    ds.front.compareOp = static_cast<VkCompareOp>(uv_vk_compare_op(info->depth_stencil_state.front_stencil_state.compare_op));
+    ds.front.compareMask = info->depth_stencil_state.compare_mask;
+    ds.front.writeMask = info->depth_stencil_state.write_mask;
+    ds.back.failOp = static_cast<VkStencilOp>(uv_vk_stencil_op(info->depth_stencil_state.back_stencil_state.fail_op));
+    ds.back.passOp = static_cast<VkStencilOp>(uv_vk_stencil_op(info->depth_stencil_state.back_stencil_state.pass_op));
+    ds.back.depthFailOp = static_cast<VkStencilOp>(uv_vk_stencil_op(info->depth_stencil_state.back_stencil_state.depth_fail_op));
+    ds.back.compareOp = static_cast<VkCompareOp>(uv_vk_compare_op(info->depth_stencil_state.back_stencil_state.compare_op));
+    ds.back.compareMask = info->depth_stencil_state.compare_mask;
+    ds.back.writeMask = info->depth_stencil_state.write_mask;
+
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = ncolor;
+    cb.pAttachments = ncolor ? blend_atts : nullptr;
+
+    const VkDynamicState dyn_states[3] = {
+        VK_DYNAMIC_STATE_VIEWPORT,
+        VK_DYNAMIC_STATE_SCISSOR,
+        VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+    };
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = 3;
+    dyn.pDynamicStates = dyn_states;
+
+    VkGraphicsPipelineCreateInfo gpci{};
+    gpci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gpci.stageCount = 2;
+    gpci.pStages = stages;
+    gpci.pVertexInputState = &vi;
+    gpci.pInputAssemblyState = &ia;
+    gpci.pViewportState = &vp;
+    gpci.pRasterizationState = &rs;
+    gpci.pMultisampleState = &ms;
+    gpci.pDepthStencilState = &ds;
+    gpci.pColorBlendState = &cb;
+    gpci.pDynamicState = &dyn;
+    gpci.layout = pipe->layout;
+    gpci.renderPass = pipe->compat_rp;
+    gpci.subpass = 0;
+
+    if (dev->vkCreateGraphicsPipelines(dev->device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipe->handle) != VK_SUCCESS) {
+        dev->vkDestroyPipelineLayout(dev->device, pipe->layout, nullptr);
+        dev->vkDestroyRenderPass(dev->device, pipe->compat_rp, nullptr);
+        delete pipe;
+        return nullptr;
+    }
+    return pipe;
+}
+
+extern "C" void uv_vk_release_graphics_pipeline(UvVkDevice *dev, UvVkGraphicsPipeline *pipe) {
+    if (!dev || !pipe) return;
+    if (pipe->handle) dev->vkDestroyPipeline(dev->device, pipe->handle, nullptr);
+    if (pipe->layout) dev->vkDestroyPipelineLayout(dev->device, pipe->layout, nullptr);
+    if (pipe->compat_rp) dev->vkDestroyRenderPass(dev->device, pipe->compat_rp, nullptr);
+    delete pipe;
+}
+
+extern "C" UvVkRenderPass *uv_vk_begin_render_pass(
+    UvVkCommandBuffer *cmd,
+    const SDL_GPUColorTargetInfo *color_targets,
+    uint32_t num_color_targets,
+    const SDL_GPUDepthStencilTargetInfo *depth_stencil_target) {
+    if (!cmd || !cmd->recording || num_color_targets > 8) return nullptr;
+    UvVkDevice *dev = cmd->dev;
+
+    VkAttachmentDescription atts[9]{};
+    VkAttachmentReference color_refs[8]{};
+    VkImageView views[9]{};
+    VkClearValue clears[9]{};
+    uint32_t att_count = 0;
+    uint32_t width = 0, height = 0;
+
+    for (uint32_t i = 0; i < num_color_targets; ++i) {
+        auto *tex = reinterpret_cast<UvVkTexture *>(color_targets[i].texture);
+        if (!tex) return nullptr;
+        uv_vk_transition_image(cmd, tex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        if (width == 0) { width = tex->width; height = tex->height; }
+
+        atts[att_count].format = static_cast<VkFormat>(tex->vk_format);
+        atts[att_count].samples = VK_SAMPLE_COUNT_1_BIT;
+        atts[att_count].loadOp = static_cast<VkAttachmentLoadOp>(uv_vk_load_op(color_targets[i].load_op));
+        atts[att_count].storeOp = static_cast<VkAttachmentStoreOp>(uv_vk_store_op(color_targets[i].store_op));
+        atts[att_count].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        atts[att_count].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        atts[att_count].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        atts[att_count].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        color_refs[i] = {att_count, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        views[att_count] = tex->view;
+        clears[att_count].color.float32[0] = color_targets[i].clear_color.r;
+        clears[att_count].color.float32[1] = color_targets[i].clear_color.g;
+        clears[att_count].color.float32[2] = color_targets[i].clear_color.b;
+        clears[att_count].color.float32[3] = color_targets[i].clear_color.a;
+        ++att_count;
+    }
+
+    VkAttachmentReference ds_ref{};
+    bool has_ds = false;
+    if (depth_stencil_target && depth_stencil_target->texture) {
+        auto *dtex = reinterpret_cast<UvVkTexture *>(depth_stencil_target->texture);
+        uv_vk_transition_image(cmd, dtex, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        if (width == 0) { width = dtex->width; height = dtex->height; }
+        atts[att_count].format = static_cast<VkFormat>(dtex->vk_format);
+        atts[att_count].samples = VK_SAMPLE_COUNT_1_BIT;
+        atts[att_count].loadOp = static_cast<VkAttachmentLoadOp>(uv_vk_load_op(depth_stencil_target->load_op));
+        atts[att_count].storeOp = static_cast<VkAttachmentStoreOp>(uv_vk_store_op(depth_stencil_target->store_op));
+        atts[att_count].stencilLoadOp = static_cast<VkAttachmentLoadOp>(uv_vk_load_op(depth_stencil_target->stencil_load_op));
+        atts[att_count].stencilStoreOp = static_cast<VkAttachmentStoreOp>(uv_vk_store_op(depth_stencil_target->stencil_store_op));
+        atts[att_count].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        atts[att_count].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        ds_ref = {att_count, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+        views[att_count] = dtex->view;
+        clears[att_count].depthStencil.depth = depth_stencil_target->clear_depth;
+        clears[att_count].depthStencil.stencil = depth_stencil_target->clear_stencil;
+        has_ds = true;
+        ++att_count;
+    }
+
+    if (att_count == 0 || width == 0 || height == 0) return nullptr;
+
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = num_color_targets;
+    subpass.pColorAttachments = num_color_targets ? color_refs : nullptr;
+    subpass.pDepthStencilAttachment = has_ds ? &ds_ref : nullptr;
+
+    VkRenderPassCreateInfo rpci{};
+    rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    rpci.attachmentCount = att_count;
+    rpci.pAttachments = atts;
+    rpci.subpassCount = 1;
+    rpci.pSubpasses = &subpass;
+
+    auto *pass = new (std::nothrow) UvVkRenderPass();
+    if (!pass) return nullptr;
+    pass->cmd = cmd;
+
+    if (dev->vkCreateRenderPass(dev->device, &rpci, nullptr, &pass->rp) != VK_SUCCESS) {
+        delete pass;
+        return nullptr;
+    }
+
+    VkFramebufferCreateInfo fbci{};
+    fbci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    fbci.renderPass = pass->rp;
+    fbci.attachmentCount = att_count;
+    fbci.pAttachments = views;
+    fbci.width = width;
+    fbci.height = height;
+    fbci.layers = 1;
+    if (dev->vkCreateFramebuffer(dev->device, &fbci, nullptr, &pass->fb) != VK_SUCCESS) {
+        dev->vkDestroyRenderPass(dev->device, pass->rp, nullptr);
+        delete pass;
+        return nullptr;
+    }
+
+    VkRenderPassBeginInfo bi{};
+    bi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    bi.renderPass = pass->rp;
+    bi.framebuffer = pass->fb;
+    bi.renderArea.extent = {width, height};
+    bi.clearValueCount = att_count;
+    bi.pClearValues = clears;
+    dev->vkCmdBeginRenderPass(cmd->handle, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    return pass;
+}
+
+extern "C" void uv_vk_end_render_pass(UvVkRenderPass *pass) {
+    if (!pass || !pass->cmd || !pass->cmd->dev) return;
+    UvVkDevice *dev = pass->cmd->dev;
+    dev->vkCmdEndRenderPass(pass->cmd->handle);
+    if (pass->fb) dev->vkDestroyFramebuffer(dev->device, pass->fb, nullptr);
+    if (pass->rp) dev->vkDestroyRenderPass(dev->device, pass->rp, nullptr);
+    delete pass;
+}
+
+extern "C" void uv_vk_bind_graphics_pipeline(UvVkRenderPass *pass, UvVkGraphicsPipeline *pipe) {
+    if (!pass || !pipe) return;
+    pass->cmd->dev->vkCmdBindPipeline(pass->cmd->handle, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe->handle);
+}
+
+extern "C" void uv_vk_bind_index_buffer(UvVkRenderPass *pass, const SDL_GPUBufferBinding *binding,
+                                        SDL_GPUIndexElementSize index_element_size) {
+    if (!pass || !binding || !binding->buffer) return;
+    auto *buf = reinterpret_cast<UvVkBuffer *>(binding->buffer);
+    pass->cmd->dev->vkCmdBindIndexBuffer(
+        pass->cmd->handle, buf->buffer, binding->offset,
+        static_cast<VkIndexType>(uv_vk_index_type(index_element_size)));
+}
+
+extern "C" void uv_vk_set_viewport(UvVkRenderPass *pass, const SDL_GPUViewport *viewport) {
+    if (!pass || !viewport) return;
+    VkViewport vp{viewport->x, viewport->y, viewport->w, viewport->h,
+                  viewport->min_depth, viewport->max_depth};
+    pass->cmd->dev->vkCmdSetViewport(pass->cmd->handle, 0, 1, &vp);
+}
+
+extern "C" void uv_vk_set_scissor(UvVkRenderPass *pass, const SDL_Rect *scissor) {
+    if (!pass || !scissor) return;
+    VkRect2D rect{{scissor->x, scissor->y},
+                  {static_cast<uint32_t>(scissor->w), static_cast<uint32_t>(scissor->h)}};
+    pass->cmd->dev->vkCmdSetScissor(pass->cmd->handle, 0, 1, &rect);
+}
+
+extern "C" void uv_vk_set_stencil_reference(UvVkRenderPass *pass, uint8_t reference) {
+    if (!pass) return;
+    pass->cmd->dev->vkCmdSetStencilReference(pass->cmd->handle, VK_STENCIL_FACE_FRONT_AND_BACK, reference);
+}
+
+extern "C" void uv_vk_draw_primitives(UvVkRenderPass *pass, uint32_t num_vertices,
+                                      uint32_t num_instances, uint32_t first_vertex,
+                                      uint32_t first_instance) {
+    if (!pass) return;
+    pass->cmd->dev->vkCmdDraw(pass->cmd->handle, num_vertices, num_instances,
+                              first_vertex, first_instance);
+}
+
+extern "C" void uv_vk_draw_indexed_primitives(UvVkRenderPass *pass, uint32_t num_indices,
+                                              uint32_t num_instances, uint32_t first_index,
+                                              int32_t vertex_offset, uint32_t first_instance) {
+    if (!pass) return;
+    pass->cmd->dev->vkCmdDrawIndexed(pass->cmd->handle, num_indices, num_instances,
+                                     first_index, vertex_offset, first_instance);
 }

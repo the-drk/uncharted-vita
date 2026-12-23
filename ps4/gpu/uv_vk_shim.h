@@ -44,6 +44,8 @@ typedef struct UvVkBuffer UvVkBuffer;
 typedef struct UvVkTexture UvVkTexture;
 typedef struct UvVkSampler UvVkSampler;
 typedef struct UvVkShader UvVkShader;
+typedef struct UvVkGraphicsPipeline UvVkGraphicsPipeline;
+typedef struct UvVkRenderPass UvVkRenderPass;
 
 /* Transfer buffers (host-visible unified GDDR5 memory on PS4) */
 UvVkTransferBuffer *uv_vk_create_transfer_buffer(UvVkDevice *dev,
@@ -66,6 +68,11 @@ void         uv_vk_release_sampler(UvVkDevice *dev, UvVkSampler *smp);
 UvVkShader  *uv_vk_create_shader(UvVkDevice *dev, const SDL_GPUShaderCreateInfo *info);
 void         uv_vk_release_shader(UvVkDevice *dev, UvVkShader *sh);
 
+/* Graphics pipelines */
+UvVkGraphicsPipeline *uv_vk_create_graphics_pipeline(UvVkDevice *dev,
+                                                     const SDL_GPUGraphicsPipelineCreateInfo *info);
+void                  uv_vk_release_graphics_pipeline(UvVkDevice *dev, UvVkGraphicsPipeline *pipe);
+
 /* Copy helpers (recorded into an active command buffer) */
 void uv_vk_cmd_upload_buffer(UvVkCommandBuffer *cmd,
                              UvVkTransferBuffer *src, uint32_t src_offset,
@@ -75,6 +82,36 @@ void uv_vk_cmd_download_buffer(UvVkCommandBuffer *cmd,
                                UvVkBuffer *src, uint32_t src_offset,
                                UvVkTransferBuffer *dst, uint32_t dst_offset,
                                uint32_t size);
+void uv_vk_cmd_upload_texture(UvVkCommandBuffer *cmd,
+                              const SDL_GPUTextureTransferInfo *src,
+                              const SDL_GPUTextureRegion *dst,
+                              bool cycle);
+void uv_vk_cmd_download_texture(UvVkCommandBuffer *cmd,
+                                const SDL_GPUTextureRegion *src,
+                                const SDL_GPUTextureTransferInfo *dst);
+void uv_vk_cmd_copy_texture(UvVkCommandBuffer *cmd,
+                            const SDL_GPUTextureLocation *src,
+                            const SDL_GPUTextureLocation *dst,
+                            uint32_t w, uint32_t h, uint32_t d,
+                            bool cycle);
+
+/* Render pass, dynamic state, binding, and draws */
+UvVkRenderPass *uv_vk_begin_render_pass(UvVkCommandBuffer *cmd,
+                                        const SDL_GPUColorTargetInfo *color_targets,
+                                        uint32_t num_color_targets,
+                                        const SDL_GPUDepthStencilTargetInfo *depth_stencil_target);
+void uv_vk_end_render_pass(UvVkRenderPass *pass);
+void uv_vk_bind_graphics_pipeline(UvVkRenderPass *pass, UvVkGraphicsPipeline *pipe);
+void uv_vk_bind_index_buffer(UvVkRenderPass *pass, const SDL_GPUBufferBinding *binding,
+                             SDL_GPUIndexElementSize index_element_size);
+void uv_vk_set_viewport(UvVkRenderPass *pass, const SDL_GPUViewport *viewport);
+void uv_vk_set_scissor(UvVkRenderPass *pass, const SDL_Rect *scissor);
+void uv_vk_set_stencil_reference(UvVkRenderPass *pass, uint8_t reference);
+void uv_vk_draw_primitives(UvVkRenderPass *pass, uint32_t num_vertices, uint32_t num_instances,
+                           uint32_t first_vertex, uint32_t first_instance);
+void uv_vk_draw_indexed_primitives(UvVkRenderPass *pass, uint32_t num_indices,
+                                   uint32_t num_instances, uint32_t first_index,
+                                   int32_t vertex_offset, uint32_t first_instance);
 
 #ifdef __cplusplus
 }
