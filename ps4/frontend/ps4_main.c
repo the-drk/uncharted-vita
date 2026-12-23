@@ -141,11 +141,19 @@ int main(void) {
     uv_init_data_dirs();
     uv_log_platform_smoke();
 
+#ifdef UV_ENABLE_E5_VK_PROBE
+    extern int uv_vk_probe_run(void);
+    const int vk_ok = uv_vk_probe_run() == 0;
+    ps4_boot_tracef("d1: e5 vulkan probe %s", vk_ok ? "OK" : "FAILED");
+#else
+    const int vk_ok = 1;
+#endif
+
     const int video_ok = uv_videoout_clear_once() == 0;
     ps4_boot_tracef("d1: videoout clear %s", video_ok ? "OK" : "FAILED");
 
     /* Keep the clear color visible for 5 seconds on real hardware before exiting cleanly. */
     plat_sleep_ns(5000000000ull);
     ps4_boot_trace("d1: exiting cleanly");
-    ps4_kit_exit(video_ok ? 0 : 1);
+    ps4_kit_exit((video_ok && vk_ok) ? 0 : 1);
 }

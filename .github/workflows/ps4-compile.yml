@@ -144,12 +144,26 @@ jobs:
           grep "error:" build.log | grep -v "ld.lld: error:" | head -300 || true
           [ "${errors}" = "0" ] && [ -f build/uv_b2_fault_probe_eboot/eboot.bin ] && [ -f build/uv_d1_boot_eboot/eboot.bin ]
 
+      - name: Package installable PS4 fake-PKGs (D1 boot and B2 fault probe)
+        env:
+          OPENORBIS: /opt/pacbrew/ps4/openorbis
+          PSB: ${{ runner.temp }}/ps4kit-build
+        run: |
+          set -eu
+          sudo apt-get install -y -qq librsvg2-bin
+          chmod +x scripts/package-probe.sh upstream/ps4-kit/scripts/make-pkg.sh
+          mkdir -p out
+          scripts/package-probe.sh build/uv_d1_boot_eboot/eboot.bin UVIT00001 "UV D1 Boot" 00.01 UVD1BOOT out
+          scripts/package-probe.sh build/uv_b2_fault_probe_eboot/eboot.bin UVIT00002 "UV B2 Fault Probe" 00.01 UVB2PROBE out
+          ls -lh out/*.pkg
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: b2-fault-probe-build
           if-no-files-found: warn
           path: |
+            out/*.pkg
             build/uv_b2_fault_probe_eboot/eboot.bin
             build/uv_b2_fault_probe_eboot/uv_b2_fault_probe.oelf
             build/uv_d1_boot_eboot/eboot.bin
