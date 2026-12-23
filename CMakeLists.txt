@@ -186,6 +186,32 @@ if(UV_COMPILE_SUBSYSTEMS)
     target_compile_definitions(uv_ps4_subsystems PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
 endif()
 
+# Asset-free E5 Vulkan probe app: links ps4-kit's cached RADV (libvulkan_radeon.a),
+# initializes Vulkan 1.1, and dumps Liverpool limits + E2 format properties to boot-trace.log.
+option(UV_BUILD_E5_VK_PROBE_APP "Link the E5 Vulkan probe app (requires PS4_MESA_BUILD)" OFF)
+if(UV_BUILD_E5_VK_PROBE_APP)
+    add_executable(uv_e5_vk_probe
+        ps4/platform_ps4.c
+        ps4/frontend/ps4_main.c
+        ps4/gpu/uv_vk_formats.c
+        ps4/gpu/uv_vk_probe.cpp)
+    target_include_directories(uv_e5_vk_probe PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
+        ${PS4_KIT_DIR}/runtime
+        ${PS4_KIT_DIR}/gpu
+        ${PS4_MESA_SRC}/include
+        ${UV_SDL3_INCLUDE})
+    target_compile_definitions(uv_e5_vk_probe PRIVATE
+        _POSIX_THREAD_SAFE_FUNCTIONS
+        UV_ENABLE_E5_VK_PROBE=1)
+    set_source_files_properties(ps4/gpu/uv_vk_probe.cpp PROPERTIES
+        COMPILE_OPTIONS "-std=c++20")
+    ps4_kit_link_mesa(uv_e5_vk_probe)
+    uv_ps4_kit_app(uv_e5_vk_probe)
+endif()
+
 option(UV_BUILD_APP "Link the app (needs the PS4 sysroot, Mesa and the frontend)" OFF)
 if(UV_BUILD_APP)
     add_executable(uncharted_vita $<TARGET_OBJECTS:uv_runtime>)
