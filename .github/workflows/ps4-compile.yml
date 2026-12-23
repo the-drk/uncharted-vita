@@ -71,6 +71,14 @@ jobs:
             -o "$RUNNER_TEMP/uv-vk-format-test"
           "$RUNNER_TEMP/uv-vk-format-test"
 
+      - name: DualShock 4 to Vita input/touch bridge test (host)
+        run: |
+          set -eu
+          clang-21 -std=c11 -Wall -Wextra -Werror -I. \
+            ps4/input/uv_vita_input.c tests/ps4/vita_input_test.c \
+            -o "$RUNNER_TEMP/uv-vita-input-test"
+          "$RUNNER_TEMP/uv-vita-input-test"
+
       - name: OpenOrbis SDK
         uses: ./.github/actions/openorbis
 

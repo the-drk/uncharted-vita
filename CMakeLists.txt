@@ -171,7 +171,8 @@ if(UV_COMPILE_SUBSYSTEMS)
     add_library(uv_ps4_subsystems OBJECT
         ps4/gpu/uv_vk_formats.c
         ps4/audio/uv_audio_ps4.c
-        ps4/input/uv_pad_ps4.c)
+        ps4/input/uv_pad_ps4.c
+        ps4/input/uv_vita_input.c)
     target_include_directories(uv_ps4_subsystems PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
