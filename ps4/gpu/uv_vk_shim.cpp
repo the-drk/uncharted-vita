@@ -501,6 +501,10 @@ extern "C" const char *uv_vk_device_driver(const UvVkDevice *dev) {
     return dev ? "vulkan" : "";
 }
 
+extern "C" const char *uv_vk_device_name(const UvVkDevice *dev) {
+    return dev ? dev->dev_props.deviceName : "";
+}
+
 extern "C" SDL_GPUShaderFormat uv_vk_shader_formats(const UvVkDevice *dev) {
     return dev ? SDL_GPU_SHADERFORMAT_SPIRV : 0;
 }

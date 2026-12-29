@@ -26,6 +26,7 @@ typedef struct UvVkTransferBuffer UvVkTransferBuffer;
 UvVkDevice *uv_vk_create_device(SDL_GPUShaderFormat formats, bool debug_mode);
 void        uv_vk_destroy_device(UvVkDevice *dev);
 const char *uv_vk_device_driver(const UvVkDevice *dev);
+const char *uv_vk_device_name(const UvVkDevice *dev);
 SDL_GPUShaderFormat uv_vk_shader_formats(const UvVkDevice *dev);
 bool        uv_vk_texture_supports_format(UvVkDevice *dev,
                                           SDL_GPUTextureFormat format,

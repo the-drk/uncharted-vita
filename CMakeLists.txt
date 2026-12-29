@@ -172,12 +172,14 @@ option(UV_COMPILE_SUBSYSTEMS "Compile PS4 E5/F1/G1 subsystem objects" OFF)
 if(UV_COMPILE_SUBSYSTEMS)
     add_library(uv_ps4_subsystems OBJECT
         ps4/gpu/uv_vk_formats.c
+        ps4/gpu/uv_sdl_gpu_shim.c
         ps4/audio/uv_audio_ps4.c
         ps4/audio/uv_vita_audio.c
         ps4/input/uv_pad_ps4.c
         ps4/input/uv_vita_input.c
         ps4/frontend/uv_videoout.c
-        ps4/frontend/uv_frontend_bridge.c)
+        ps4/frontend/uv_frontend_bridge.c
+        ps4/frontend/uv_sdl_stubs.c)
     target_include_directories(uv_ps4_subsystems PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
@@ -204,7 +206,8 @@ if(UV_BUILD_E5_VK_PROBE_APP)
         ps4/frontend/uv_videoout.c
         ps4/gpu/uv_vk_formats.c
         ps4/gpu/uv_vk_probe.cpp
-        ps4/gpu/uv_vk_shim.cpp)
+        ps4/gpu/uv_vk_shim.cpp
+        ps4/gpu/uv_sdl_gpu_shim.c)
     target_include_directories(uv_e5_vk_probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
