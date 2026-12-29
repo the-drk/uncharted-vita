@@ -23,12 +23,13 @@
 #define UV_PROT_CPUGPU  0x33    /* CPU + GPU read/write */
 #define UV_FLIP_BASE    0x4c000000ll
 
-extern uint8_t *recomp_mem __attribute__((weak));
-
+static uint8_t *g_guest_mem;
 static int g_vo_handle = -1;
 static uint32_t *g_vo_bufs[UV_BUF_COUNT];
 static int g_vo_back;
 static int64_t g_vo_flips;
+#else
+static uint8_t *g_guest_mem;
 #endif
 
 /* Minimal uppercase + digit + punctuation 5x7 font (each byte is one 5-bit row, MSB at left). */
@@ -239,9 +240,13 @@ int uv_videoout_flip(void) {
     return flip < 0 ? -1 : 0;
 }
 
+void uv_videoout_set_guest_mem(uint8_t *mem) {
+    g_guest_mem = mem;
+}
+
 void window_present(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch) {
-    if (!recomp_mem || uv_videoout_open() != 0) return;
-    const uint32_t *src = (const uint32_t *)(recomp_mem + base);
+    if (!g_guest_mem || uv_videoout_open() != 0) return;
+    const uint32_t *src = (const uint32_t *)(g_guest_mem + base);
     uv_videoout_blit_scaled(src, w, h, pitch,
                             g_vo_bufs[g_vo_back], UV_VO_WIDTH, UV_VO_HEIGHT, UV_VO_WIDTH);
     (void)uv_videoout_flip();
@@ -255,6 +260,7 @@ void uv_videoout_draw_text(uint32_t x, uint32_t y, uint32_t scale, uint32_t abgr
     (void)x; (void)y; (void)scale; (void)abgr; (void)text;
 }
 int uv_videoout_flip(void) { return -1; }
+void uv_videoout_set_guest_mem(uint8_t *mem) { g_guest_mem = mem; }
 void window_present(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch) {
     (void)base; (void)w; (void)h; (void)pitch;
 }
