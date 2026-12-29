@@ -32,10 +32,10 @@ It is based on [abyssport](https://github.com/SickSartori/abyssport), which reco
 | Upstream import and pinned dependencies | In place (`UPSTREAMS.md`) |
 | OpenOrbis + `ps4-kit` sysroot (`libc++ 21`) + Mesa/RADV CI | **Passing** (cached `libvulkan_radeon.a`) |
 | Runtime compile check (`uv_runtime`) | **Passing** against pinned OpenOrbis headers |
-| B1/B2 memory reservation, protection & fault dispatch | Implemented; `UVIT00002` PKG built; **console validation pending** |
-| B3 platform services (threads, CPU time, random, backtrace) | **Implemented** ([`docs/B3-STATUS.md`](docs/B3-STATUS.md)); **console validation pending** |
+| B1/B2 memory reservation, protection & fault dispatch | Implemented; `UVIT00002` updated to log to `/data/uncharted-ps4/boot-trace.log`; **console validation pending** |
+| B3 platform services (threads, CPU time, random, backtrace) | **Verified on PS4** via D1 except `plat_backtrace` ([`docs/B3-STATUS.md`](docs/B3-STATUS.md)) |
 | B4 runtime C portability | **Passing** compile check with zero errors |
-| D1/D4 minimal PS4 frontend (VideoOut clear, bitmap status text, boot trace) | Implemented (`ps4/frontend/uv_videoout.{h,c}`, `ps4_main.c`); `UVIT00001` PKG built; **console validation pending** |
+| D1/D4 minimal PS4 frontend (VideoOut clear, bitmap status text, boot trace) | **Verified on PS4** (`UVIT00001`: dirs, VideoOut slots `12..13`, clean `exit(0)`) |
 | D3/D4 `/data/uncharted-ps4/` layout & frontend bridge hooks | Implemented (`ps4/frontend/uv_frontend_bridge.c`) |
 | E1 software framebuffer scaling path (`960×544 → 1920×1080`) | Implemented (`window_present` in `uv_videoout.c`), host unit-tested |
 | E2/E3/E4 graphics audits & backend decision | **Complete** — thin `SDL_GPU`-on-Vulkan shim selected ([`docs/E4-GRAPHICS-DECISION.md`](docs/E4-GRAPHICS-DECISION.md)) |

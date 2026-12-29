@@ -126,7 +126,8 @@ if(UV_COMPILE_B2_PROBE OR UV_BUILD_B2_PROBE_APP)
         tests/ps4/b2_fault_probe.c)
     target_include_directories(uv_b2_probe_objects PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/ps4
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
+        ${PS4_KIT_DIR}/runtime)
     target_compile_options(uv_b2_probe_objects PRIVATE
         -nostdinc
         "-isystem${UV_PS4_SYSROOT}/libc-overlay"

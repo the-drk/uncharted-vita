@@ -11,6 +11,10 @@
 #include <string.h>
 
 #include "../../src/platform/platform.h"
+#include "ps4_kit.h"
+#include "ps4_kit_diag.h"
+
+PS4_DIAG_DATA_DIR("/data/uncharted-ps4");
 
 #define PROBE_BYTES (17u * 1024u * 1024u)
 #define THREADS 8
@@ -19,6 +23,10 @@ static volatile unsigned g_hook_calls;
 static volatile unsigned g_ready;
 static volatile unsigned g_go;
 static void *g_probe_base;
+
+void ps4_kit_configure_heap(ps4_kit_heap_options *o) {
+    o->log_tag = "uncharted-b2";
+}
 
 static int make_writable(void *address) {
     uintptr_t p = (uintptr_t)address;
@@ -41,18 +49,26 @@ static void *touch_same_chunk(void *arg) {
 
 static int check(int ok, const char *what) {
     printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+    ps4_boot_tracef("b2: %s: %s", ok ? "PASS" : "FAIL", what);
     return ok ? 0 : 1;
 }
 
 int main(void) {
     int failures = 0;
+    ps4_boot_trace("b2: fault probe entered");
     /* ps4-kit installs its crash handler during process startup. Preserve it
      * before installing the runtime's dispatcher. */
     plat_set_crash_handler(NULL);
 
+    ps4_boot_trace("b2: testing plat_backtrace");
+    plat_backtrace(stderr);
+
     g_probe_base = plat_reserve(PROBE_BYTES);
     failures += check(g_probe_base != NULL, "reserve 17 MiB lazy guest range");
-    if (!g_probe_base) return 1;
+    if (!g_probe_base) {
+        ps4_boot_trace("b2: exiting early (reserve failed)");
+        ps4_kit_exit(1);
+    }
 
     volatile uint8_t *bytes = (volatile uint8_t *)g_probe_base;
     failures += check(bytes[0x10000u] == 0, "first-touch read returns zero");
@@ -88,5 +104,6 @@ int main(void) {
                       "write-protection fault reaches hook and retries");
 
     printf("B2 probe: %d failure(s)\n", failures);
-    return failures ? 1 : 0;
+    ps4_boot_tracef("b2: done (%d failure(s))", failures);
+    ps4_kit_exit(failures ? 1 : 0);
 }
