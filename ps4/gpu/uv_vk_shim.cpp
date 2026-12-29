@@ -98,12 +98,38 @@ struct UvVkDevice {
     PFN_vkCmdSetStencilReference vkCmdSetStencilReference = nullptr;
     PFN_vkCmdDraw vkCmdDraw = nullptr;
     PFN_vkCmdDrawIndexed vkCmdDrawIndexed = nullptr;
+    PFN_vkCmdBlitImage vkCmdBlitImage = nullptr;
+    PFN_vkCreateDescriptorSetLayout vkCreateDescriptorSetLayout = nullptr;
+    PFN_vkDestroyDescriptorSetLayout vkDestroyDescriptorSetLayout = nullptr;
+    PFN_vkCreateDescriptorPool vkCreateDescriptorPool = nullptr;
+    PFN_vkDestroyDescriptorPool vkDestroyDescriptorPool = nullptr;
+    PFN_vkAllocateDescriptorSets vkAllocateDescriptorSets = nullptr;
+    PFN_vkUpdateDescriptorSets vkUpdateDescriptorSets = nullptr;
+    PFN_vkCmdBindDescriptorSets vkCmdBindDescriptorSets = nullptr;
+
+    VkDescriptorPool desc_pool = VK_NULL_HANDLE;
+    VkBuffer ubo_ring = VK_NULL_HANDLE;
+    VkDeviceMemory ubo_ring_mem = VK_NULL_HANDLE;
+    uint8_t *ubo_ring_ptr = nullptr;
+    uint32_t ubo_ring_size = 0;
+    uint32_t ubo_ring_cursor = 0;
+    uint32_t ubo_align = 256;
+};
+
+struct UvVkUniformSlice {
+    VkBuffer buffer = VK_NULL_HANDLE;
+    uint32_t offset = 0;
+    uint32_t size = 0;
 };
 
 struct UvVkCommandBuffer {
     UvVkDevice *dev = nullptr;
     VkCommandBuffer handle = VK_NULL_HANDLE;
     bool recording = false;
+    UvVkUniformSlice vs_ubo[2]{};
+    UvVkUniformSlice fs_ubo[2]{};
+    bool vs_ubo_dirty = false;
+    bool fs_ubo_dirty = false;
 };
 
 struct UvVkFence {
@@ -145,18 +171,39 @@ struct UvVkShader {
     VkShaderModule module = VK_NULL_HANDLE;
     SDL_GPUShaderStage stage = SDL_GPU_SHADERSTAGE_VERTEX;
     const char *entry = "main";
+    uint32_t num_samplers = 0;
+    uint32_t num_storage_buffers = 0;
+    uint32_t num_uniform_buffers = 0;
 };
 
 struct UvVkGraphicsPipeline {
+    VkDescriptorSetLayout set_layouts[4]{};
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkRenderPass compat_rp = VK_NULL_HANDLE;
     VkPipeline handle = VK_NULL_HANDLE;
+    uint32_t vs_samplers = 0;
+    uint32_t vs_ssbos = 0;
+    uint32_t vs_ubos = 0;
+    uint32_t fs_samplers = 0;
+    uint32_t fs_ssbos = 0;
+    uint32_t fs_ubos = 0;
 };
 
 struct UvVkRenderPass {
     UvVkCommandBuffer *cmd = nullptr;
     VkRenderPass rp = VK_NULL_HANDLE;
     VkFramebuffer fb = VK_NULL_HANDLE;
+    UvVkGraphicsPipeline *pipe = nullptr;
+    SDL_GPUTextureSamplerBinding vs_tsb[16]{};
+    uint32_t vs_ntsb = 0;
+    UvVkBuffer *vs_sbuf[4]{};
+    uint32_t vs_nsbuf = 0;
+    SDL_GPUTextureSamplerBinding fs_tsb[16]{};
+    uint32_t fs_ntsb = 0;
+    UvVkBuffer *fs_sbuf[4]{};
+    uint32_t fs_nsbuf = 0;
+    bool set0_dirty = false;
+    bool set2_dirty = false;
 };
 
 namespace {
@@ -343,7 +390,15 @@ extern "C" UvVkDevice *uv_vk_create_device(SDL_GPUShaderFormat formats, bool deb
         load_dev(dev, "vkCmdSetScissor", dev->vkCmdSetScissor) &&
         load_dev(dev, "vkCmdSetStencilReference", dev->vkCmdSetStencilReference) &&
         load_dev(dev, "vkCmdDraw", dev->vkCmdDraw) &&
-        load_dev(dev, "vkCmdDrawIndexed", dev->vkCmdDrawIndexed);
+        load_dev(dev, "vkCmdDrawIndexed", dev->vkCmdDrawIndexed) &&
+        load_dev(dev, "vkCmdBlitImage", dev->vkCmdBlitImage) &&
+        load_dev(dev, "vkCreateDescriptorSetLayout", dev->vkCreateDescriptorSetLayout) &&
+        load_dev(dev, "vkDestroyDescriptorSetLayout", dev->vkDestroyDescriptorSetLayout) &&
+        load_dev(dev, "vkCreateDescriptorPool", dev->vkCreateDescriptorPool) &&
+        load_dev(dev, "vkDestroyDescriptorPool", dev->vkDestroyDescriptorPool) &&
+        load_dev(dev, "vkAllocateDescriptorSets", dev->vkAllocateDescriptorSets) &&
+        load_dev(dev, "vkUpdateDescriptorSets", dev->vkUpdateDescriptorSets) &&
+        load_dev(dev, "vkCmdBindDescriptorSets", dev->vkCmdBindDescriptorSets);
     if (!ok) {
         ps4_boot_trace("e5-shim: missing device entry point");
         uv_vk_destroy_device(dev);
@@ -362,13 +417,77 @@ extern "C" UvVkDevice *uv_vk_create_device(SDL_GPUShaderFormat formats, bool deb
         return nullptr;
     }
 
-    ps4_boot_tracef("e5-shim: ready on '%s' (queueFamily=%u)", dev->dev_props.deviceName, dev->queue_family);
+    /* Descriptor pool sized for dynamic per-draw set allocation during bring-up. */
+    const VkDescriptorPoolSize pool_sizes[3] = {
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16384u},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4096u},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8192u},
+    };
+    VkDescriptorPoolCreateInfo dpci{};
+    dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    dpci.maxSets = 8192u;
+    dpci.poolSizeCount = 3u;
+    dpci.pPoolSizes = pool_sizes;
+    if (dev->vkCreateDescriptorPool(dev->device, &dpci, nullptr, &dev->desc_pool) != VK_SUCCESS) {
+        ps4_boot_trace("e5-shim: vkCreateDescriptorPool failed");
+        uv_vk_destroy_device(dev);
+        return nullptr;
+    }
+
+    /* 4 MiB host-visible uniform buffer ring (usse_spirv.c SA blocks are 1520 bytes). */
+    dev->ubo_align = static_cast<uint32_t>(dev->dev_props.limits.minUniformBufferOffsetAlignment);
+    if (dev->ubo_align == 0) dev->ubo_align = 256u;
+    dev->ubo_ring_size = 4u * 1024u * 1024u;
+    VkBufferCreateInfo ubci{};
+    ubci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    ubci.size = dev->ubo_ring_size;
+    ubci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    ubci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (dev->vkCreateBuffer(dev->device, &ubci, nullptr, &dev->ubo_ring) != VK_SUCCESS) {
+        ps4_boot_trace("e5-shim: ubo_ring create failed");
+        uv_vk_destroy_device(dev);
+        return nullptr;
+    }
+    VkMemoryRequirements ureq{};
+    dev->vkGetBufferMemoryRequirements(dev->device, dev->ubo_ring, &ureq);
+    uint32_t utype = find_memory_type(dev->mem_props, ureq.memoryTypeBits,
+                                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (utype == UINT32_MAX) {
+        utype = find_memory_type(dev->mem_props, ureq.memoryTypeBits,
+                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    }
+    VkMemoryAllocateInfo umai{};
+    umai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    umai.allocationSize = ureq.size;
+    umai.memoryTypeIndex = utype;
+    void *mapped = nullptr;
+    if (utype == UINT32_MAX ||
+        dev->vkAllocateMemory(dev->device, &umai, nullptr, &dev->ubo_ring_mem) != VK_SUCCESS ||
+        dev->vkBindBufferMemory(dev->device, dev->ubo_ring, dev->ubo_ring_mem, 0) != VK_SUCCESS ||
+        dev->vkMapMemory(dev->device, dev->ubo_ring_mem, 0, dev->ubo_ring_size, 0, &mapped) != VK_SUCCESS) {
+        ps4_boot_trace("e5-shim: ubo_ring alloc/map failed");
+        uv_vk_destroy_device(dev);
+        return nullptr;
+    }
+    dev->ubo_ring_ptr = static_cast<uint8_t *>(mapped);
+
+    ps4_boot_tracef("e5-shim: ready on '%s' (queueFamily=%u, uboAlign=%u)",
+                    dev->dev_props.deviceName, dev->queue_family, dev->ubo_align);
     return dev;
 }
 
 extern "C" void uv_vk_destroy_device(UvVkDevice *dev) {
     if (!dev) return;
     if (dev->device && dev->vkDeviceWaitIdle) dev->vkDeviceWaitIdle(dev->device);
+    if (dev->ubo_ring_ptr && dev->ubo_ring_mem && dev->vkUnmapMemory)
+        dev->vkUnmapMemory(dev->device, dev->ubo_ring_mem);
+    if (dev->ubo_ring && dev->vkDestroyBuffer)
+        dev->vkDestroyBuffer(dev->device, dev->ubo_ring, nullptr);
+    if (dev->ubo_ring_mem && dev->vkFreeMemory)
+        dev->vkFreeMemory(dev->device, dev->ubo_ring_mem, nullptr);
+    if (dev->desc_pool && dev->vkDestroyDescriptorPool)
+        dev->vkDestroyDescriptorPool(dev->device, dev->desc_pool, nullptr);
     if (dev->cmd_pool && dev->vkDestroyCommandPool)
         dev->vkDestroyCommandPool(dev->device, dev->cmd_pool, nullptr);
     if (dev->device && dev->vkDestroyDevice)
@@ -773,6 +892,9 @@ extern "C" UvVkShader *uv_vk_create_shader(UvVkDevice *dev, const SDL_GPUShaderC
     if (!sh) return nullptr;
     sh->stage = info->stage;
     sh->entry = info->entrypoint ? info->entrypoint : "main";
+    sh->num_samplers = info->num_samplers;
+    sh->num_storage_buffers = info->num_storage_buffers;
+    sh->num_uniform_buffers = info->num_uniform_buffers;
 
     VkShaderModuleCreateInfo smci{};
     smci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -1018,9 +1140,76 @@ extern "C" UvVkGraphicsPipeline *uv_vk_create_graphics_pipeline(
         return nullptr;
     }
 
+    auto make_res_layout = [&](VkShaderStageFlags stage, uint32_t nsmp, uint32_t nssbo,
+                               VkDescriptorSetLayout *out) -> bool {
+        VkDescriptorSetLayoutBinding bindings[20]{};
+        uint32_t nb = 0;
+        for (uint32_t i = 0; i < nsmp && nb < 20; ++i) {
+            bindings[nb].binding = i;
+            bindings[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            bindings[nb].descriptorCount = 1;
+            bindings[nb].stageFlags = stage;
+            ++nb;
+        }
+        for (uint32_t i = 0; i < nssbo && nb < 20; ++i) {
+            bindings[nb].binding = nsmp + i;
+            bindings[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            bindings[nb].descriptorCount = 1;
+            bindings[nb].stageFlags = stage;
+            ++nb;
+        }
+        VkDescriptorSetLayoutCreateInfo dlci{};
+        dlci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        dlci.bindingCount = nb;
+        dlci.pBindings = nb ? bindings : nullptr;
+        return dev->vkCreateDescriptorSetLayout(dev->device, &dlci, nullptr, out) == VK_SUCCESS;
+    };
+    auto make_ubo_layout = [&](VkShaderStageFlags stage, uint32_t nubo,
+                               VkDescriptorSetLayout *out) -> bool {
+        VkDescriptorSetLayoutBinding bindings[4]{};
+        uint32_t nb = nubo > 4 ? 4 : nubo;
+        for (uint32_t i = 0; i < nb; ++i) {
+            bindings[i].binding = i;
+            bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            bindings[i].descriptorCount = 1;
+            bindings[i].stageFlags = stage;
+        }
+        VkDescriptorSetLayoutCreateInfo dlci{};
+        dlci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        dlci.bindingCount = nb;
+        dlci.pBindings = nb ? bindings : nullptr;
+        return dev->vkCreateDescriptorSetLayout(dev->device, &dlci, nullptr, out) == VK_SUCCESS;
+    };
+
+    pipe->vs_samplers = vs->num_samplers;
+    pipe->vs_ssbos = vs->num_storage_buffers;
+    pipe->vs_ubos = vs->num_uniform_buffers;
+    pipe->fs_samplers = fs->num_samplers;
+    pipe->fs_ssbos = fs->num_storage_buffers;
+    pipe->fs_ubos = fs->num_uniform_buffers;
+
+    bool layouts_ok =
+        make_res_layout(VK_SHADER_STAGE_VERTEX_BIT, pipe->vs_samplers, pipe->vs_ssbos, &pipe->set_layouts[0]) &&
+        make_ubo_layout(VK_SHADER_STAGE_VERTEX_BIT, pipe->vs_ubos, &pipe->set_layouts[1]) &&
+        make_res_layout(VK_SHADER_STAGE_FRAGMENT_BIT, pipe->fs_samplers, pipe->fs_ssbos, &pipe->set_layouts[2]) &&
+        make_ubo_layout(VK_SHADER_STAGE_FRAGMENT_BIT, pipe->fs_ubos, &pipe->set_layouts[3]);
+    if (!layouts_ok) {
+        for (int s = 0; s < 4; ++s) {
+            if (pipe->set_layouts[s]) dev->vkDestroyDescriptorSetLayout(dev->device, pipe->set_layouts[s], nullptr);
+        }
+        dev->vkDestroyRenderPass(dev->device, pipe->compat_rp, nullptr);
+        delete pipe;
+        return nullptr;
+    }
+
     VkPipelineLayoutCreateInfo plci{};
     plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plci.setLayoutCount = 4;
+    plci.pSetLayouts = pipe->set_layouts;
     if (dev->vkCreatePipelineLayout(dev->device, &plci, nullptr, &pipe->layout) != VK_SUCCESS) {
+        for (int s = 0; s < 4; ++s) {
+            if (pipe->set_layouts[s]) dev->vkDestroyDescriptorSetLayout(dev->device, pipe->set_layouts[s], nullptr);
+        }
         dev->vkDestroyRenderPass(dev->device, pipe->compat_rp, nullptr);
         delete pipe;
         return nullptr;
@@ -1129,6 +1318,10 @@ extern "C" void uv_vk_release_graphics_pipeline(UvVkDevice *dev, UvVkGraphicsPip
     if (!dev || !pipe) return;
     if (pipe->handle) dev->vkDestroyPipeline(dev->device, pipe->handle, nullptr);
     if (pipe->layout) dev->vkDestroyPipelineLayout(dev->device, pipe->layout, nullptr);
+    for (int s = 0; s < 4; ++s) {
+        if (pipe->set_layouts[s])
+            dev->vkDestroyDescriptorSetLayout(dev->device, pipe->set_layouts[s], nullptr);
+    }
     if (pipe->compat_rp) dev->vkDestroyRenderPass(dev->device, pipe->compat_rp, nullptr);
     delete pipe;
 }
@@ -1251,9 +1444,239 @@ extern "C" void uv_vk_end_render_pass(UvVkRenderPass *pass) {
     delete pass;
 }
 
+extern "C" void uv_vk_cmd_blit_texture(UvVkCommandBuffer *cmd, const SDL_GPUBlitInfo *info) {
+    if (!cmd || !cmd->recording || !info) return;
+    auto *stex = reinterpret_cast<UvVkTexture *>(info->source.texture);
+    auto *dtex = reinterpret_cast<UvVkTexture *>(info->destination.texture);
+    if (!stex || !dtex) return;
+
+    uv_vk_transition_image(cmd, stex, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    uv_vk_transition_image(cmd, dtex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+    VkImageBlit region{};
+    region.srcSubresource.aspectMask =
+        stex->is_depth_stencil ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    region.srcSubresource.mipLevel = info->source.mip_level;
+    region.srcSubresource.baseArrayLayer = info->source.layer_or_depth_plane;
+    region.srcSubresource.layerCount = 1;
+    region.srcOffsets[0] = {static_cast<int32_t>(info->source.x),
+                            static_cast<int32_t>(info->source.y), 0};
+    region.srcOffsets[1] = {static_cast<int32_t>(info->source.x + info->source.w),
+                            static_cast<int32_t>(info->source.y + info->source.h), 1};
+
+    region.dstSubresource.aspectMask =
+        dtex->is_depth_stencil ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    region.dstSubresource.mipLevel = info->destination.mip_level;
+    region.dstSubresource.baseArrayLayer = info->destination.layer_or_depth_plane;
+    region.dstSubresource.layerCount = 1;
+    region.dstOffsets[0] = {static_cast<int32_t>(info->destination.x),
+                            static_cast<int32_t>(info->destination.y), 0};
+    region.dstOffsets[1] = {static_cast<int32_t>(info->destination.x + info->destination.w),
+                            static_cast<int32_t>(info->destination.y + info->destination.h), 1};
+
+    cmd->dev->vkCmdBlitImage(cmd->handle,
+                             stex->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                             dtex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                             1, &region,
+                             static_cast<VkFilter>(uv_vk_filter(info->filter)));
+}
+
+static void uv_vk_push_uniform(UvVkCommandBuffer *cmd, UvVkUniformSlice *slots, bool *dirty,
+                               uint32_t slot, const void *data, uint32_t length) {
+    if (!cmd || !data || length == 0 || slot >= 2u) return;
+    UvVkDevice *dev = cmd->dev;
+    if (!dev || !dev->ubo_ring_ptr) return;
+
+    const uint32_t aligned = (length + dev->ubo_align - 1u) & ~(dev->ubo_align - 1u);
+    if (dev->ubo_ring_cursor + aligned > dev->ubo_ring_size) {
+        dev->ubo_ring_cursor = 0; /* wrap ring */
+    }
+    const uint32_t offset = dev->ubo_ring_cursor;
+    dev->ubo_ring_cursor += aligned;
+    memcpy(dev->ubo_ring_ptr + offset, data, length);
+
+    slots[slot].buffer = dev->ubo_ring;
+    slots[slot].offset = offset;
+    slots[slot].size = length;
+    *dirty = true;
+}
+
+extern "C" void uv_vk_push_vertex_uniform(UvVkCommandBuffer *cmd, uint32_t slot,
+                                          const void *data, uint32_t length) {
+    if (!cmd) return;
+    uv_vk_push_uniform(cmd, cmd->vs_ubo, &cmd->vs_ubo_dirty, slot, data, length);
+}
+
+extern "C" void uv_vk_push_fragment_uniform(UvVkCommandBuffer *cmd, uint32_t slot,
+                                            const void *data, uint32_t length) {
+    if (!cmd) return;
+    uv_vk_push_uniform(cmd, cmd->fs_ubo, &cmd->fs_ubo_dirty, slot, data, length);
+}
+
 extern "C" void uv_vk_bind_graphics_pipeline(UvVkRenderPass *pass, UvVkGraphicsPipeline *pipe) {
     if (!pass || !pipe) return;
+    pass->pipe = pipe;
+    pass->set0_dirty = (pipe->vs_samplers + pipe->vs_ssbos) > 0;
+    pass->set2_dirty = (pipe->fs_samplers + pipe->fs_ssbos) > 0;
+    if (pass->cmd) {
+        pass->cmd->vs_ubo_dirty = pipe->vs_ubos > 0;
+        pass->cmd->fs_ubo_dirty = pipe->fs_ubos > 0;
+    }
     pass->cmd->dev->vkCmdBindPipeline(pass->cmd->handle, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe->handle);
+}
+
+extern "C" void uv_vk_bind_vertex_samplers(UvVkRenderPass *pass, uint32_t first_slot,
+                                           const SDL_GPUTextureSamplerBinding *bindings,
+                                           uint32_t count) {
+    if (!pass || !bindings) return;
+    for (uint32_t i = 0; i < count && (first_slot + i) < 16u; ++i) {
+        pass->vs_tsb[first_slot + i] = bindings[i];
+    }
+    if (first_slot + count > pass->vs_ntsb) {
+        pass->vs_ntsb = (first_slot + count > 16u) ? 16u : (first_slot + count);
+    }
+    pass->set0_dirty = true;
+}
+
+extern "C" void uv_vk_bind_vertex_storage_buffers(UvVkRenderPass *pass, uint32_t first_slot,
+                                                  UvVkBuffer *const *buffers, uint32_t count) {
+    if (!pass || !buffers) return;
+    for (uint32_t i = 0; i < count && (first_slot + i) < 4u; ++i) {
+        pass->vs_sbuf[first_slot + i] = buffers[i];
+    }
+    if (first_slot + count > pass->vs_nsbuf) {
+        pass->vs_nsbuf = (first_slot + count > 4u) ? 4u : (first_slot + count);
+    }
+    pass->set0_dirty = true;
+}
+
+extern "C" void uv_vk_bind_fragment_samplers(UvVkRenderPass *pass, uint32_t first_slot,
+                                             const SDL_GPUTextureSamplerBinding *bindings,
+                                             uint32_t count) {
+    if (!pass || !bindings) return;
+    for (uint32_t i = 0; i < count && (first_slot + i) < 16u; ++i) {
+        pass->fs_tsb[first_slot + i] = bindings[i];
+    }
+    if (first_slot + count > pass->fs_ntsb) {
+        pass->fs_ntsb = (first_slot + count > 16u) ? 16u : (first_slot + count);
+    }
+    pass->set2_dirty = true;
+}
+
+extern "C" void uv_vk_bind_fragment_storage_buffers(UvVkRenderPass *pass, uint32_t first_slot,
+                                                    UvVkBuffer *const *buffers, uint32_t count) {
+    if (!pass || !buffers) return;
+    for (uint32_t i = 0; i < count && (first_slot + i) < 4u; ++i) {
+        pass->fs_sbuf[first_slot + i] = buffers[i];
+    }
+    if (first_slot + count > pass->fs_nsbuf) {
+        pass->fs_nsbuf = (first_slot + count > 4u) ? 4u : (first_slot + count);
+    }
+    pass->set2_dirty = true;
+}
+
+static void uv_vk_flush_res_set(UvVkRenderPass *pass, uint32_t set_idx,
+                                uint32_t nsmp, const SDL_GPUTextureSamplerBinding *tsb,
+                                uint32_t nssbo, UvVkBuffer *const *sbuf) {
+    UvVkDevice *dev = pass->cmd->dev;
+    VkDescriptorSet dset = VK_NULL_HANDLE;
+    VkDescriptorSetAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    ai.descriptorPool = dev->desc_pool;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &pass->pipe->set_layouts[set_idx];
+    if (dev->vkAllocateDescriptorSets(dev->device, &ai, &dset) != VK_SUCCESS) return;
+
+    VkDescriptorImageInfo imgs[16]{};
+    VkDescriptorBufferInfo bufs[4]{};
+    VkWriteDescriptorSet writes[20]{};
+    uint32_t nw = 0;
+
+    for (uint32_t i = 0; i < nsmp && i < 16u; ++i) {
+        auto *tex = reinterpret_cast<UvVkTexture *>(tsb[i].texture);
+        auto *smp = reinterpret_cast<UvVkSampler *>(tsb[i].sampler);
+        if (!tex || !smp) continue;
+        imgs[i].sampler = smp->handle;
+        imgs[i].imageView = tex->view;
+        imgs[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        writes[nw].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[nw].dstSet = dset;
+        writes[nw].dstBinding = i;
+        writes[nw].descriptorCount = 1;
+        writes[nw].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[nw].pImageInfo = &imgs[i];
+        ++nw;
+    }
+    for (uint32_t i = 0; i < nssbo && i < 4u; ++i) {
+        if (!sbuf[i]) continue;
+        bufs[i].buffer = sbuf[i]->buffer;
+        bufs[i].offset = 0;
+        bufs[i].range = sbuf[i]->size;
+        writes[nw].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[nw].dstSet = dset;
+        writes[nw].dstBinding = nsmp + i;
+        writes[nw].descriptorCount = 1;
+        writes[nw].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[nw].pBufferInfo = &bufs[i];
+        ++nw;
+    }
+    if (nw > 0) dev->vkUpdateDescriptorSets(dev->device, nw, writes, 0, nullptr);
+    dev->vkCmdBindDescriptorSets(pass->cmd->handle, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                 pass->pipe->layout, set_idx, 1, &dset, 0, nullptr);
+}
+
+static void uv_vk_flush_ubo_set(UvVkRenderPass *pass, uint32_t set_idx,
+                                uint32_t nubo, const UvVkUniformSlice *ubos) {
+    UvVkDevice *dev = pass->cmd->dev;
+    VkDescriptorSet dset = VK_NULL_HANDLE;
+    VkDescriptorSetAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    ai.descriptorPool = dev->desc_pool;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &pass->pipe->set_layouts[set_idx];
+    if (dev->vkAllocateDescriptorSets(dev->device, &ai, &dset) != VK_SUCCESS) return;
+
+    VkDescriptorBufferInfo bufs[2]{};
+    VkWriteDescriptorSet writes[2]{};
+    uint32_t nw = 0;
+    for (uint32_t i = 0; i < nubo && i < 2u; ++i) {
+        if (!ubos[i].buffer || ubos[i].size == 0) continue;
+        bufs[i].buffer = ubos[i].buffer;
+        bufs[i].offset = ubos[i].offset;
+        bufs[i].range = ubos[i].size;
+        writes[nw].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[nw].dstSet = dset;
+        writes[nw].dstBinding = i;
+        writes[nw].descriptorCount = 1;
+        writes[nw].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[nw].pBufferInfo = &bufs[i];
+        ++nw;
+    }
+    if (nw > 0) dev->vkUpdateDescriptorSets(dev->device, nw, writes, 0, nullptr);
+    dev->vkCmdBindDescriptorSets(pass->cmd->handle, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                 pass->pipe->layout, set_idx, 1, &dset, 0, nullptr);
+}
+
+static void uv_vk_flush_descriptors(UvVkRenderPass *pass) {
+    if (!pass || !pass->pipe || !pass->cmd) return;
+    if (pass->set0_dirty && (pass->pipe->vs_samplers + pass->pipe->vs_ssbos) > 0) {
+        uv_vk_flush_res_set(pass, 0, pass->pipe->vs_samplers, pass->vs_tsb,
+                            pass->pipe->vs_ssbos, pass->vs_sbuf);
+        pass->set0_dirty = false;
+    }
+    if (pass->cmd->vs_ubo_dirty && pass->pipe->vs_ubos > 0) {
+        uv_vk_flush_ubo_set(pass, 1, pass->pipe->vs_ubos, pass->cmd->vs_ubo);
+        pass->cmd->vs_ubo_dirty = false;
+    }
+    if (pass->set2_dirty && (pass->pipe->fs_samplers + pass->pipe->fs_ssbos) > 0) {
+        uv_vk_flush_res_set(pass, 2, pass->pipe->fs_samplers, pass->fs_tsb,
+                            pass->pipe->fs_ssbos, pass->fs_sbuf);
+        pass->set2_dirty = false;
+    }
+    if (pass->cmd->fs_ubo_dirty && pass->pipe->fs_ubos > 0) {
+        uv_vk_flush_ubo_set(pass, 3, pass->pipe->fs_ubos, pass->cmd->fs_ubo);
+        pass->cmd->fs_ubo_dirty = false;
+    }
 }
 
 extern "C" void uv_vk_bind_index_buffer(UvVkRenderPass *pass, const SDL_GPUBufferBinding *binding,
@@ -1288,6 +1711,7 @@ extern "C" void uv_vk_draw_primitives(UvVkRenderPass *pass, uint32_t num_vertice
                                       uint32_t num_instances, uint32_t first_vertex,
                                       uint32_t first_instance) {
     if (!pass) return;
+    uv_vk_flush_descriptors(pass);
     pass->cmd->dev->vkCmdDraw(pass->cmd->handle, num_vertices, num_instances,
                               first_vertex, first_instance);
 }
@@ -1296,6 +1720,7 @@ extern "C" void uv_vk_draw_indexed_primitives(UvVkRenderPass *pass, uint32_t num
                                               uint32_t num_instances, uint32_t first_index,
                                               int32_t vertex_offset, uint32_t first_instance) {
     if (!pass) return;
+    uv_vk_flush_descriptors(pass);
     pass->cmd->dev->vkCmdDrawIndexed(pass->cmd->handle, num_indices, num_instances,
                                      first_index, vertex_offset, first_instance);
 }

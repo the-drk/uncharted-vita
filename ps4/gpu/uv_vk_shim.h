@@ -94,6 +94,13 @@ void uv_vk_cmd_copy_texture(UvVkCommandBuffer *cmd,
                             const SDL_GPUTextureLocation *dst,
                             uint32_t w, uint32_t h, uint32_t d,
                             bool cycle);
+void uv_vk_cmd_blit_texture(UvVkCommandBuffer *cmd, const SDL_GPUBlitInfo *info);
+
+/* Uniform ring buffer push (Set 1 for vertex, Set 3 for fragment; matches usse_spirv.c) */
+void uv_vk_push_vertex_uniform(UvVkCommandBuffer *cmd, uint32_t slot,
+                               const void *data, uint32_t length);
+void uv_vk_push_fragment_uniform(UvVkCommandBuffer *cmd, uint32_t slot,
+                                 const void *data, uint32_t length);
 
 /* Render pass, dynamic state, binding, and draws */
 UvVkRenderPass *uv_vk_begin_render_pass(UvVkCommandBuffer *cmd,
@@ -104,6 +111,14 @@ void uv_vk_end_render_pass(UvVkRenderPass *pass);
 void uv_vk_bind_graphics_pipeline(UvVkRenderPass *pass, UvVkGraphicsPipeline *pipe);
 void uv_vk_bind_index_buffer(UvVkRenderPass *pass, const SDL_GPUBufferBinding *binding,
                              SDL_GPUIndexElementSize index_element_size);
+void uv_vk_bind_vertex_samplers(UvVkRenderPass *pass, uint32_t first_slot,
+                                const SDL_GPUTextureSamplerBinding *bindings, uint32_t count);
+void uv_vk_bind_vertex_storage_buffers(UvVkRenderPass *pass, uint32_t first_slot,
+                                       UvVkBuffer *const *buffers, uint32_t count);
+void uv_vk_bind_fragment_samplers(UvVkRenderPass *pass, uint32_t first_slot,
+                                  const SDL_GPUTextureSamplerBinding *bindings, uint32_t count);
+void uv_vk_bind_fragment_storage_buffers(UvVkRenderPass *pass, uint32_t first_slot,
+                                         UvVkBuffer *const *buffers, uint32_t count);
 void uv_vk_set_viewport(UvVkRenderPass *pass, const SDL_GPUViewport *viewport);
 void uv_vk_set_scissor(UvVkRenderPass *pass, const SDL_Rect *scissor);
 void uv_vk_set_stencil_reference(UvVkRenderPass *pass, uint8_t reference);
