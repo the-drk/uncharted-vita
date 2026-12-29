@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "../../src/ui/menunav.h"
 #include "ps4_kit_diag.h"
 
 /* D3 paths: src/core/apputil.c owns recomp_savedata_dir() and honors
@@ -105,3 +106,34 @@ void *window_handle(void) {
 void window_present_gpu(void *tex, uint32_t w, uint32_t h, int raw) {
     (void)tex; (void)w; (void)h; (void)raw;
 }
+
+float window_aspect_widen(void) {
+    return 1.0f; /* native 960:544 aspect */
+}
+
+void window_menu_items(const MenuItem *items, int n) {
+    (void)items; (void)n;
+}
+
+unsigned window_glyph_generation(void) {
+    return 0u;
+}
+
+int window_glyph_keys(void) {
+    return 0; /* always use PlayStation/console button glyphs */
+}
+
+int window_glyph(const char *action, char *label, int n) {
+    (void)action; (void)label; (void)n;
+    return 0;
+}
+
+int keycap_draw(const char *label, int mouse, int w, int h, uint8_t *img) {
+    (void)label; (void)mouse; (void)w; (void)h; (void)img;
+    return 0; /* keep the game's original button glyphs */
+}
+
+void window_run(void *(*fn)(void *), void *arg) {
+    if (fn) (void)fn(arg);
+}
+

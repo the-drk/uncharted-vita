@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -50,6 +51,8 @@ static void uv_init_data_dirs(void) {
     uv_mkdir_p(UV_DATA_ROOT "/saves");
     uv_mkdir_p(UV_DATA_ROOT "/cache");
     uv_mkdir_p(UV_DATA_ROOT "/logs");
+    setenv("RECOMP_FS", UV_DATA_ROOT "/game", 0);
+    setenv("RECOMP_SAVEDATA", UV_DATA_ROOT "/saves", 0);
 }
 
 static void uv_log_platform_smoke(char *summary_out, size_t summary_n) {

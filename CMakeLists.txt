@@ -36,6 +36,10 @@ file(GLOB_RECURSE UV_RUNTIME_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/game/*.c")
 
+# LibAtrac9 (MIT, third_party/libatrac9): ATRAC9 audio decoder referenced by src/audio/ngs.c.
+file(GLOB UV_ATRAC9_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libatrac9/*.c")
+list(APPEND UV_RUNTIME_SOURCES ${UV_ATRAC9_SOURCES})
+
 # PS4 platform layer (task B1 onward). Empty until B1 lands.
 file(GLOB UV_PS4_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ps4/*.c")
 

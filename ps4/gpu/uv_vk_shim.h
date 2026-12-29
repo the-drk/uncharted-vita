@@ -102,6 +102,7 @@ void uv_vk_push_vertex_uniform(UvVkCommandBuffer *cmd, uint32_t slot,
                                const void *data, uint32_t length);
 void uv_vk_push_fragment_uniform(UvVkCommandBuffer *cmd, uint32_t slot,
                                  const void *data, uint32_t length);
+void uv_vk_reset_descriptor_pools(UvVkDevice *dev);
 
 /* Render pass, dynamic state, binding, and draws */
 UvVkRenderPass *uv_vk_begin_render_pass(UvVkCommandBuffer *cmd,

@@ -40,10 +40,12 @@ It is based on [abyssport](https://github.com/SickSartori/abyssport), which reco
 | E1 software framebuffer scaling path (`960×544 → 1920×1080`) | Implemented (`window_present` in `uv_videoout.c`), host unit-tested |
 | E2/E3/E4 graphics audits & backend decision | **Complete** — thin `SDL_GPU`-on-Vulkan shim selected ([`docs/E4-GRAPHICS-DECISION.md`](docs/E4-GRAPHICS-DECISION.md)) |
 | E5 Vulkan shim (format tables, device, cmdbuf, fences, resources, copies, blit, 4-set descriptors + UBO ring, render passes, pipelines, draws + `SDL_GPU*` C shim) | Compiles & links against Mesa 26.0.8 + `libvulkan_radeon.a`; `UVIT00003` PKG built |
-| F1 AudioOut 48 kHz stereo float sink & Vita S16 PCM converter/resampler | Implemented (`ps4/audio/uv_audio_ps4.{h,c}`, `uv_vita_audio.{h,c}`), host unit-tested |
-| G1/G2 DualShock 4 pad & front/rear touch bridge | Implemented (`ps4/input/uv_pad_ps4.{h,c}`, `uv_vita_input.{h,c}`), host unit-tested |
-| H4 camera & minimal non-GPU SDL3 stubs | Implemented (`ps4/frontend/uv_sdl_stubs.c`) |
-| Host unit tests (signal ABI, Vulkan format table, DS4→Vita input, VideoOut scale/text, AudioOut PCM) | **Passing** in CI (`-Wall -Wextra -Werror`) |
+| F1 AudioOut 48 kHz stereo float sink, Vita S16 PCM converter/resampler & `LibAtrac9` | Implemented (`ps4/audio/uv_audio_ps4.{h,c}`, `uv_vita_audio.{h,c}`, `third_party/libatrac9/`), host unit-tested |
+| G1/G2/G3 DualShock 4 pad, front/rear touch & gyro/accel motion bridge | Implemented (`ps4/input/uv_pad_ps4.{h,c}`, `uv_vita_input.{h,c}`, `uv_vita_motion.{h,c}`), host unit-tested |
+| H2/H4 video decode status, camera & minimal non-GPU SDL3 stubs | Documented ([`docs/H2-VIDEO-STATUS.md`](docs/H2-VIDEO-STATUS.md)); stubs in `ps4/frontend/uv_sdl_stubs.c` |
+| Host unit tests (signal ABI, Vulkan format table, DS4→Vita input, DS4 motion, VideoOut scale/text, AudioOut PCM) | **Passing** in CI (`-Wall -Wextra -Werror`) |
+| M1 full-runtime link target (`uv_m1_runtime` / `UVIT00004`) | Wired in CI (`ps4-mesa.yml`); verifying link & `create-fself` |
+| A4 local game-data build script (`scripts/build-local.sh`) | Ready for player-supplied recompiler output (`UV_RECOMP_DIR`) |
 | C1–C3 generated game code & full app link | Blocked on local Vita dump |
 | First rendered frame / gameplay | Not yet achieved |
 
@@ -56,6 +58,7 @@ A jailbroken PS4 cannot launch a bare `eboot.bin` from USB; CI packages the brin
 | `UVIT00001` | `ps4-compile.yml` → `b2-fault-probe-build` | **D1 Boot:** `/data/uncharted-ps4` dirs, B3 smoke log, VideoOut clear |
 | `UVIT00002` | `ps4-compile.yml` → `b2-fault-probe-build` | **B2 Fault Probe:** lazy 17 MiB reserve, concurrent 64 KiB first-touch, write-watch recovery |
 | `UVIT00003` | `ps4-mesa.yml` → `e5-vk-probe-pkg` | **E5 VK Probe:** Vulkan 1.1 init on RADV, Liverpool limits & all 16 E2 format properties |
+| `UVIT00004` | `ps4-mesa.yml` → `e5-vk-probe-pkg` | **M1 Runtime:** full `uv_runtime` + `LibAtrac9` + PS4 subsystems + RADV link & boot check (no game dump needed) |
 
 ### Running on a jailbroken PS4
 

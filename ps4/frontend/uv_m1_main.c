@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 
 #include "../../src/platform/platform.h"
+#include "../audio/uv_audio_ps4.h"
 #include "../gpu/uv_vk_shim.h"
 #include "../input/uv_pad_ps4.h"
 #include "../input/uv_vita_motion.h"
@@ -86,6 +87,8 @@ int main(void) {
     }
 
     plat_sleep_ns(5000000000ull);
+    uv_pad_ps4_close();
+    uv_audio_ps4_close();
     ps4_boot_trace("m1: exiting cleanly");
     ps4_kit_exit((mem_ok && vk_ok && vo_ok) ? 0 : 1);
 }

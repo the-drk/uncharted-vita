@@ -102,12 +102,16 @@ struct UvVkDevice {
     PFN_vkCreateDescriptorSetLayout vkCreateDescriptorSetLayout = nullptr;
     PFN_vkDestroyDescriptorSetLayout vkDestroyDescriptorSetLayout = nullptr;
     PFN_vkCreateDescriptorPool vkCreateDescriptorPool = nullptr;
+    PFN_vkResetDescriptorPool vkResetDescriptorPool = nullptr;
     PFN_vkDestroyDescriptorPool vkDestroyDescriptorPool = nullptr;
     PFN_vkAllocateDescriptorSets vkAllocateDescriptorSets = nullptr;
     PFN_vkUpdateDescriptorSets vkUpdateDescriptorSets = nullptr;
     PFN_vkCmdBindDescriptorSets vkCmdBindDescriptorSets = nullptr;
 
-    VkDescriptorPool desc_pool = VK_NULL_HANDLE;
+    static constexpr uint32_t kMaxDescPools = 16u;
+    VkDescriptorPool desc_pools[kMaxDescPools]{};
+    uint32_t desc_pool_count = 0;
+    uint32_t desc_pool_active = 0;
     VkBuffer ubo_ring = VK_NULL_HANDLE;
     VkDeviceMemory ubo_ring_mem = VK_NULL_HANDLE;
     uint8_t *ubo_ring_ptr = nullptr;
@@ -395,6 +399,7 @@ extern "C" UvVkDevice *uv_vk_create_device(SDL_GPUShaderFormat formats, bool deb
         load_dev(dev, "vkCreateDescriptorSetLayout", dev->vkCreateDescriptorSetLayout) &&
         load_dev(dev, "vkDestroyDescriptorSetLayout", dev->vkDestroyDescriptorSetLayout) &&
         load_dev(dev, "vkCreateDescriptorPool", dev->vkCreateDescriptorPool) &&
+        load_dev(dev, "vkResetDescriptorPool", dev->vkResetDescriptorPool) &&
         load_dev(dev, "vkDestroyDescriptorPool", dev->vkDestroyDescriptorPool) &&
         load_dev(dev, "vkAllocateDescriptorSets", dev->vkAllocateDescriptorSets) &&
         load_dev(dev, "vkUpdateDescriptorSets", dev->vkUpdateDescriptorSets) &&
@@ -417,22 +422,24 @@ extern "C" UvVkDevice *uv_vk_create_device(SDL_GPUShaderFormat formats, bool deb
         return nullptr;
     }
 
-    /* Descriptor pool sized for dynamic per-draw set allocation during bring-up. */
+    /* Multi-pool descriptor allocator (up to 16 pools x 4096 sets = 65536 sets). */
     const VkDescriptorPoolSize pool_sizes[3] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16384u},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4096u},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8192u},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192u},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048u},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4096u},
     };
     VkDescriptorPoolCreateInfo dpci{};
     dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpci.maxSets = 8192u;
+    dpci.maxSets = 4096u;
     dpci.poolSizeCount = 3u;
     dpci.pPoolSizes = pool_sizes;
-    if (dev->vkCreateDescriptorPool(dev->device, &dpci, nullptr, &dev->desc_pool) != VK_SUCCESS) {
+    if (dev->vkCreateDescriptorPool(dev->device, &dpci, nullptr, &dev->desc_pools[0]) != VK_SUCCESS) {
         ps4_boot_trace("e5-shim: vkCreateDescriptorPool failed");
         uv_vk_destroy_device(dev);
         return nullptr;
     }
+    dev->desc_pool_count = 1u;
+    dev->desc_pool_active = 0u;
 
     /* 4 MiB host-visible uniform buffer ring (usse_spirv.c SA blocks are 1520 bytes). */
     dev->ubo_align = static_cast<uint32_t>(dev->dev_props.limits.minUniformBufferOffsetAlignment);
@@ -486,8 +493,11 @@ extern "C" void uv_vk_destroy_device(UvVkDevice *dev) {
         dev->vkDestroyBuffer(dev->device, dev->ubo_ring, nullptr);
     if (dev->ubo_ring_mem && dev->vkFreeMemory)
         dev->vkFreeMemory(dev->device, dev->ubo_ring_mem, nullptr);
-    if (dev->desc_pool && dev->vkDestroyDescriptorPool)
-        dev->vkDestroyDescriptorPool(dev->device, dev->desc_pool, nullptr);
+    if (dev->vkDestroyDescriptorPool) {
+        for (uint32_t i = 0; i < dev->desc_pool_count; ++i) {
+            if (dev->desc_pools[i]) dev->vkDestroyDescriptorPool(dev->device, dev->desc_pools[i], nullptr);
+        }
+    }
     if (dev->cmd_pool && dev->vkDestroyCommandPool)
         dev->vkDestroyCommandPool(dev->device, dev->cmd_pool, nullptr);
     if (dev->device && dev->vkDestroyDevice)
@@ -1311,6 +1321,10 @@ extern "C" UvVkGraphicsPipeline *uv_vk_create_graphics_pipeline(
 
     if (dev->vkCreateGraphicsPipelines(dev->device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipe->handle) != VK_SUCCESS) {
         dev->vkDestroyPipelineLayout(dev->device, pipe->layout, nullptr);
+        for (int s = 0; s < 4; ++s) {
+            if (pipe->set_layouts[s])
+                dev->vkDestroyDescriptorSetLayout(dev->device, pipe->set_layouts[s], nullptr);
+        }
         dev->vkDestroyRenderPass(dev->device, pipe->compat_rp, nullptr);
         delete pipe;
         return nullptr;
@@ -1491,7 +1505,9 @@ static void uv_vk_push_uniform(UvVkCommandBuffer *cmd, UvVkUniformSlice *slots, 
     UvVkDevice *dev = cmd->dev;
     if (!dev || !dev->ubo_ring_ptr) return;
 
+    if (length > dev->ubo_ring_size) return;
     const uint32_t aligned = (length + dev->ubo_align - 1u) & ~(dev->ubo_align - 1u);
+    if (aligned == 0 || aligned > dev->ubo_ring_size) return;
     if (dev->ubo_ring_cursor + aligned > dev->ubo_ring_size) {
         dev->ubo_ring_cursor = 0; /* wrap ring */
     }
@@ -1503,6 +1519,17 @@ static void uv_vk_push_uniform(UvVkCommandBuffer *cmd, UvVkUniformSlice *slots, 
     slots[slot].offset = offset;
     slots[slot].size = length;
     *dirty = true;
+}
+
+extern "C" void uv_vk_reset_descriptor_pools(UvVkDevice *dev) {
+    if (!dev || !dev->device || !dev->vkResetDescriptorPool) return;
+    for (uint32_t i = 0; i < dev->desc_pool_count; ++i) {
+        if (dev->desc_pools[i]) {
+            (void)dev->vkResetDescriptorPool(dev->device, dev->desc_pools[i], 0);
+        }
+    }
+    dev->desc_pool_active = 0u;
+    dev->ubo_ring_cursor = 0u;
 }
 
 extern "C" void uv_vk_push_vertex_uniform(UvVkCommandBuffer *cmd, uint32_t slot,
@@ -1579,17 +1606,50 @@ extern "C" void uv_vk_bind_fragment_storage_buffers(UvVkRenderPass *pass, uint32
     pass->set2_dirty = true;
 }
 
+static VkDescriptorSet uv_vk_alloc_descriptor_set(UvVkDevice *dev, VkDescriptorSetLayout layout) {
+    if (!dev || !dev->device || layout == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    const VkDescriptorPoolSize pool_sizes[3] = {
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192u},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048u},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4096u},
+    };
+    while (dev->desc_pool_active < UvVkDevice::kMaxDescPools) {
+        if (dev->desc_pool_active >= dev->desc_pool_count) {
+            VkDescriptorPoolCreateInfo dpci{};
+            dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+            dpci.maxSets = 4096u;
+            dpci.poolSizeCount = 3u;
+            dpci.pPoolSizes = pool_sizes;
+            if (dev->vkCreateDescriptorPool(dev->device, &dpci, nullptr,
+                                            &dev->desc_pools[dev->desc_pool_count]) != VK_SUCCESS) {
+                return VK_NULL_HANDLE;
+            }
+            ++dev->desc_pool_count;
+        }
+        VkDescriptorSet dset = VK_NULL_HANDLE;
+        VkDescriptorSetAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        ai.descriptorPool = dev->desc_pools[dev->desc_pool_active];
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &layout;
+        VkResult r = dev->vkAllocateDescriptorSets(dev->device, &ai, &dset);
+        if (r == VK_SUCCESS) return dset;
+        if (r == VK_ERROR_OUT_OF_POOL_MEMORY || r == VK_ERROR_FRAGMENTED_POOL) {
+            ++dev->desc_pool_active;
+            continue;
+        }
+        return VK_NULL_HANDLE;
+    }
+    ps4_boot_trace("e5-shim: exhausted all 16 descriptor pools without frame reset");
+    return VK_NULL_HANDLE;
+}
+
 static void uv_vk_flush_res_set(UvVkRenderPass *pass, uint32_t set_idx,
                                 uint32_t nsmp, const SDL_GPUTextureSamplerBinding *tsb,
                                 uint32_t nssbo, UvVkBuffer *const *sbuf) {
     UvVkDevice *dev = pass->cmd->dev;
-    VkDescriptorSet dset = VK_NULL_HANDLE;
-    VkDescriptorSetAllocateInfo ai{};
-    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    ai.descriptorPool = dev->desc_pool;
-    ai.descriptorSetCount = 1;
-    ai.pSetLayouts = &pass->pipe->set_layouts[set_idx];
-    if (dev->vkAllocateDescriptorSets(dev->device, &ai, &dset) != VK_SUCCESS) return;
+    VkDescriptorSet dset = uv_vk_alloc_descriptor_set(dev, pass->pipe->set_layouts[set_idx]);
+    if (dset == VK_NULL_HANDLE) return;
 
     VkDescriptorImageInfo imgs[16]{};
     VkDescriptorBufferInfo bufs[4]{};
@@ -1632,13 +1692,8 @@ static void uv_vk_flush_res_set(UvVkRenderPass *pass, uint32_t set_idx,
 static void uv_vk_flush_ubo_set(UvVkRenderPass *pass, uint32_t set_idx,
                                 uint32_t nubo, const UvVkUniformSlice *ubos) {
     UvVkDevice *dev = pass->cmd->dev;
-    VkDescriptorSet dset = VK_NULL_HANDLE;
-    VkDescriptorSetAllocateInfo ai{};
-    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    ai.descriptorPool = dev->desc_pool;
-    ai.descriptorSetCount = 1;
-    ai.pSetLayouts = &pass->pipe->set_layouts[set_idx];
-    if (dev->vkAllocateDescriptorSets(dev->device, &ai, &dset) != VK_SUCCESS) return;
+    VkDescriptorSet dset = uv_vk_alloc_descriptor_set(dev, pass->pipe->set_layouts[set_idx]);
+    if (dset == VK_NULL_HANDLE) return;
 
     VkDescriptorBufferInfo bufs[2]{};
     VkWriteDescriptorSet writes[2]{};
