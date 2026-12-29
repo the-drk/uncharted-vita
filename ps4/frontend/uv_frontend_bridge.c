@@ -75,3 +75,36 @@ const char *game_text(int id) {
     (void)id;
     return "";
 }
+
+/* ---------------------------------------------------------------- remaining hooks */
+
+int overlay_draws_hud(void) {
+    return 0;
+}
+
+void window_touch_prompt_tick(void) {
+}
+
+void window_tilt_tick(int kind) {
+    (void)kind;
+}
+
+int window_last_touch_key(int port) {
+    (void)port;
+    return 0;
+}
+
+void window_touch_gesture_hint(void) {
+}
+
+void *window_gpu_device(void) {
+    return NULL;
+}
+
+void *window_handle(void) {
+    return NULL;
+}
+
+void window_present_gpu(void *tex, uint32_t w, uint32_t h, int raw) {
+    (void)tex; (void)w; (void)h; (void)raw;
+}
