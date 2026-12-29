@@ -177,6 +177,7 @@ if(UV_COMPILE_SUBSYSTEMS)
         ps4/audio/uv_vita_audio.c
         ps4/input/uv_pad_ps4.c
         ps4/input/uv_vita_input.c
+        ps4/input/uv_vita_motion.c
         ps4/frontend/uv_videoout.c
         ps4/frontend/uv_frontend_bridge.c
         ps4/frontend/uv_sdl_stubs.c)
@@ -226,10 +227,102 @@ if(UV_BUILD_E5_VK_PROBE_APP)
     uv_ps4_kit_app(uv_e5_vk_probe)
 endif()
 
+# M1 / Package 00.02: asset-free full-runtime link check & boot app (no game dump needed).
+option(UV_BUILD_M1_RUNTIME_APP "Link the full uv_runtime with M1 boot entry and no-game stubs" OFF)
+if(UV_BUILD_M1_RUNTIME_APP)
+    set(_uv_m1_runtime_srcs ${UV_RUNTIME_SOURCES})
+    list(REMOVE_ITEM _uv_m1_runtime_srcs "${CMAKE_CURRENT_SOURCE_DIR}/src/core/main.c")
+    add_library(uv_m1_core_main OBJECT src/core/main.c)
+    target_include_directories(uv_m1_core_main PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
+        ${UV_SDL3_INCLUDE} ${UV_ZLIB_INCLUDE})
+    target_compile_options(uv_m1_core_main PRIVATE
+        -nostdinc
+        "-isystem${UV_PS4_SYSROOT}/libc-overlay"
+        "-isystem${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+        "-isystem${_uv_openorbis}/include"
+        "-isystem${_uv_resource}/include"
+        -ffp-contract=off -march=btver2)
+    target_compile_definitions(uv_m1_core_main PRIVATE
+        _POSIX_THREAD_SAFE_FUNCTIONS
+        main=uv_runtime_main)
+
+    add_library(uv_m1_runtime_objs OBJECT ${_uv_m1_runtime_srcs})
+    target_include_directories(uv_m1_runtime_objs PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
+        ${UV_SDL3_INCLUDE} ${UV_ZLIB_INCLUDE})
+    target_compile_options(uv_m1_runtime_objs PRIVATE
+        -nostdinc
+        "-isystem${UV_PS4_SYSROOT}/libc-overlay"
+        "-isystem${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+        "-isystem${_uv_openorbis}/include"
+        "-isystem${_uv_resource}/include"
+        -ffp-contract=off -march=btver2)
+    target_compile_definitions(uv_m1_runtime_objs PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
+
+    add_executable(uv_m1_runtime
+        $<TARGET_OBJECTS:uv_m1_runtime_objs>
+        $<TARGET_OBJECTS:uv_m1_core_main>
+        ps4/platform_ps4.c
+        ps4/frontend/uv_m1_main.c
+        ps4/frontend/uv_nogame_stubs.c
+        ps4/frontend/uv_videoout.c
+        ps4/frontend/uv_frontend_bridge.c
+        ps4/frontend/uv_sdl_stubs.c
+        ps4/audio/uv_audio_ps4.c
+        ps4/audio/uv_vita_audio.c
+        ps4/input/uv_pad_ps4.c
+        ps4/input/uv_vita_input.c
+        ps4/input/uv_vita_motion.c
+        ps4/gpu/uv_vk_formats.c
+        ps4/gpu/uv_vk_shim.cpp
+        ps4/gpu/uv_sdl_gpu_shim.c)
+    target_include_directories(uv_m1_runtime PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4/frontend
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
+        ${PS4_KIT_DIR}/runtime
+        ${PS4_KIT_DIR}/gpu
+        ${PS4_MESA_SRC}/include
+        ${UV_SDL3_INCLUDE}
+        ${UV_ZLIB_INCLUDE})
+    target_compile_definitions(uv_m1_runtime PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
+    set_source_files_properties(ps4/gpu/uv_vk_shim.cpp PROPERTIES COMPILE_OPTIONS "-std=c++20")
+    target_link_options(uv_m1_runtime PRIVATE --error-limit=0)
+    target_link_libraries(uv_m1_runtime PRIVATE -lSceAudioOut -lScePad -lSceUserService -lSceVideoOut)
+    ps4_kit_link_mesa(uv_m1_runtime)
+    uv_ps4_kit_app(uv_m1_runtime)
+endif()
+
 option(UV_BUILD_APP "Link the app (needs the PS4 sysroot, Mesa and the frontend)" OFF)
 if(UV_BUILD_APP)
-    add_executable(uncharted_vita $<TARGET_OBJECTS:uv_runtime>)
+    add_executable(uncharted_vita
+        $<TARGET_OBJECTS:uv_runtime>
+        ps4/frontend/uv_videoout.c
+        ps4/frontend/uv_frontend_bridge.c
+        ps4/frontend/uv_sdl_stubs.c
+        ps4/audio/uv_audio_ps4.c
+        ps4/audio/uv_vita_audio.c
+        ps4/input/uv_pad_ps4.c
+        ps4/input/uv_vita_input.c
+        ps4/input/uv_vita_motion.c
+        ps4/gpu/uv_vk_formats.c
+        ps4/gpu/uv_vk_shim.cpp
+        ps4/gpu/uv_sdl_gpu_shim.c)
+    target_include_directories(uncharted_vita PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4/frontend
+        ${PS4_KIT_DIR}/runtime
+        ${PS4_KIT_DIR}/gpu
+        ${PS4_MESA_SRC}/include
+        ${UV_SDL3_INCLUDE}
+        ${UV_ZLIB_INCLUDE})
+    set_source_files_properties(ps4/gpu/uv_vk_shim.cpp PROPERTIES COMPILE_OPTIONS "-std=c++20")
+    target_link_libraries(uncharted_vita PRIVATE -lSceAudioOut -lScePad -lSceUserService -lSceVideoOut)
     ps4_kit_link_mesa(uncharted_vita)
-    ps4_kit_app(uncharted_vita)
-    uv_stage_ps4_icon(uncharted_vita)
+    uv_ps4_kit_app(uncharted_vita)
 endif()

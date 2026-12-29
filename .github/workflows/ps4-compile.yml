@@ -95,6 +95,14 @@ jobs:
             -o "$RUNNER_TEMP/uv-vita-audio-test"
           "$RUNNER_TEMP/uv-vita-audio-test"
 
+      - name: DualShock 4 motion bridge test (host)
+        run: |
+          set -eu
+          clang-21 -std=c11 -Wall -Wextra -Werror -I. \
+            ps4/input/uv_vita_motion.c tests/ps4/vita_motion_test.c -lm \
+            -o "$RUNNER_TEMP/uv-vita-motion-test"
+          "$RUNNER_TEMP/uv-vita-motion-test"
+
       - name: OpenOrbis SDK
         uses: ./.github/actions/openorbis
 
