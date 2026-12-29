@@ -26,8 +26,16 @@ enum {
     UV_SIGBUS = 10,
     UV_SIGSEGV = 11,
     UV_SA_ONSTACK = 0x1,
-    UV_SA_SIGINFO = 0x40
+    UV_SA_SIGINFO = 0x40,
+    UV_SEGV_MAPERR = 1,
+    UV_SEGV_ACCERR = 2
 };
+
+static inline int32_t uv_orbis_signal_code(const void *info) {
+    int32_t value = 0;
+    if (info) memcpy(&value, (const uint8_t *)info + 8, sizeof(value));
+    return value;
+}
 
 static inline uint64_t uv_orbis_signal_address(const void *info) {
     uint64_t value = 0;

@@ -41,7 +41,9 @@ static int make_writable(void *address) {
 static void *touch_same_chunk(void *arg) {
     uintptr_t index = (uintptr_t)arg;
     __atomic_add_fetch(&g_ready, 1u, __ATOMIC_RELEASE);
-    while (!__atomic_load_n(&g_go, __ATOMIC_ACQUIRE)) { }
+    while (!__atomic_load_n(&g_go, __ATOMIC_ACQUIRE)) {
+        plat_sleep_ns(1000ull);
+    }
     volatile uint8_t *p = (volatile uint8_t *)g_probe_base + 0x20000u + index;
     *p = (uint8_t)(0x40u + index);
     return NULL;
@@ -75,6 +77,7 @@ int main(void) {
     bytes[0x10001u] = 0x5A;
     failures += check(bytes[0x10001u] == 0x5A, "first-touch write succeeds");
 
+    ps4_boot_tracef("b2: spawning %d concurrent workers", THREADS);
     pthread_t workers[THREADS];
     int created = 0;
     for (uintptr_t i = 0; i < THREADS; ++i) {
@@ -84,9 +87,14 @@ int main(void) {
         }
         ++created;
     }
-    while (__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) != (unsigned)created) { }
+    ps4_boot_tracef("b2: created %d workers, waiting for ready", created);
+    while (__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) != (unsigned)created) {
+        plat_sleep_ns(1000ull);
+    }
+    ps4_boot_trace("b2: all workers ready, releasing barrier");
     __atomic_store_n(&g_go, 1u, __ATOMIC_RELEASE);
     for (int i = 0; i < created; ++i) pthread_join(workers[i], NULL);
+    ps4_boot_trace("b2: all workers joined");
     int concurrent_ok = created == THREADS;
     for (uintptr_t i = 0; i < THREADS; ++i)
         concurrent_ok = concurrent_ok && bytes[0x20000u + i] == (uint8_t)(0x40u + i);

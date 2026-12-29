@@ -56,7 +56,11 @@ static UvOrbisSignalAction g_previous[2];
 /* A tiny spin lock: the fault path must not enter pthread or allocate memory. */
 static void uv_lock(void) {
     while (__atomic_test_and_set(&g_fault_lock, __ATOMIC_ACQUIRE)) {
-        while (__atomic_load_n(&g_fault_lock, __ATOMIC_RELAXED)) { }
+        while (__atomic_load_n(&g_fault_lock, __ATOMIC_RELAXED)) {
+#if defined(__x86_64__) || defined(_M_X64)
+            __asm__ __volatile__("pause" ::: "memory");
+#endif
+        }
     }
 }
 static void uv_unlock(void) {
@@ -98,8 +102,9 @@ static int uv_map_chunk(UvReservation *r, size_t index) {
 
 /* Lazy commit is only for an address inside one of our reservations. A fault
  * on an already mapped page is a protection fault and belongs to a hook or the
- * fatal handler, never to this path. */
-static int uv_commit_on_touch(void *address) {
+ * fatal handler, unless the kernel reported SEGV_MAPERR (meaning another thread
+ * raced and mapped this chunk while we waited on g_fault_lock). */
+static int uv_commit_on_touch(void *address, int32_t si_code) {
     uintptr_t a = (uintptr_t)address;
     int handled = 0;
     uv_lock();
@@ -108,8 +113,12 @@ static int uv_commit_on_touch(void *address) {
         uintptr_t lo = (uintptr_t)r->base;
         if (a < lo || a - lo >= r->bytes) continue;
         size_t chunk = (size_t)(a - lo) / UV_COMMIT;
-        if (chunk < r->chunks && !r->mapped[chunk])
-            handled = uv_map_chunk(r, chunk);
+        if (chunk < r->chunks) {
+            if (!r->mapped[chunk])
+                handled = uv_map_chunk(r, chunk);
+            else if (si_code == UV_SEGV_MAPERR)
+                handled = 1;
+        }
         break;
     }
     uv_unlock();
@@ -122,11 +131,12 @@ static int uv_commit_on_touch(void *address) {
 static void uv_fault_dispatch(int signal_number, void *info, void *context) {
     (void)context;
     void *address = (void *)(uintptr_t)uv_orbis_signal_address(info);
+    int32_t si_code = uv_orbis_signal_code(info);
 
     for (unsigned i = g_nhooks; i > 0; --i) {
         if (g_hooks[i - 1] && g_hooks[i - 1](address)) return;
     }
-    if (uv_commit_on_touch(address)) return;
+    if (uv_commit_on_touch(address, si_code)) return;
 
     unsigned slot = signal_number == UV_SIGBUS ? 1u : 0u;
     UvOrbisSignalAction *previous = &g_previous[slot];
