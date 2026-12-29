@@ -35,13 +35,14 @@ It is based on [abyssport](https://github.com/SickSartori/abyssport), which reco
 | B1/B2 memory reservation, protection & fault dispatch | Implemented; `UVIT00002` PKG built; **console validation pending** |
 | B3 platform services (threads, CPU time, random, backtrace) | **Implemented** ([`docs/B3-STATUS.md`](docs/B3-STATUS.md)); **console validation pending** |
 | B4 runtime C portability | **Passing** compile check with zero errors |
-| D1 minimal PS4 frontend (VideoOut clear + boot trace) | Implemented; `UVIT00001` PKG built; **console validation pending** |
+| D1/D4 minimal PS4 frontend (VideoOut clear, bitmap status text, boot trace) | Implemented (`ps4/frontend/uv_videoout.{h,c}`, `ps4_main.c`); `UVIT00001` PKG built; **console validation pending** |
 | D3/D4 `/data/uncharted-ps4/` layout & frontend bridge hooks | Implemented (`ps4/frontend/uv_frontend_bridge.c`) |
+| E1 software framebuffer scaling path (`960×544 → 1920×1080`) | Implemented (`window_present` in `uv_videoout.c`), host unit-tested |
 | E2/E3/E4 graphics audits & backend decision | **Complete** — thin `SDL_GPU`-on-Vulkan shim selected ([`docs/E4-GRAPHICS-DECISION.md`](docs/E4-GRAPHICS-DECISION.md)) |
-| E5 Vulkan shim (format tables, device, cmdbuf, fences, buffers, textures, samplers, shaders, copies, render passes, pipelines, draws) | Compiles & links against Mesa 26.0.8 + `libvulkan_radeon.a`; `UVIT00003` PKG built |
-| F1 AudioOut 48 kHz stereo float ring-buffer sink | Implemented (`ps4/audio/uv_audio_ps4.{h,c}`), compile-checked |
+| E5 Vulkan shim (format tables, device, cmdbuf, fences, resources, copies, blit, 4-set descriptors + UBO ring, render passes, pipelines, draws) | Compiles & links against Mesa 26.0.8 + `libvulkan_radeon.a`; `UVIT00003` PKG built |
+| F1 AudioOut 48 kHz stereo float sink & Vita S16 PCM converter/resampler | Implemented (`ps4/audio/uv_audio_ps4.{h,c}`, `uv_vita_audio.{h,c}`), host unit-tested |
 | G1/G2 DualShock 4 pad & front/rear touch bridge | Implemented (`ps4/input/uv_pad_ps4.{h,c}`, `uv_vita_input.{h,c}`), host unit-tested |
-| Host unit tests (signal ABI, Vulkan format table, DS4→Vita input) | **Passing** in CI (`-Wall -Wextra -Werror`) |
+| Host unit tests (signal ABI, Vulkan format table, DS4→Vita input, VideoOut scale/text, AudioOut PCM) | **Passing** in CI (`-Wall -Wextra -Werror`) |
 | C1–C3 generated game code & full app link | Blocked on local Vita dump |
 | First rendered frame / gameplay | Not yet achieved |
 

@@ -144,10 +144,12 @@ option(UV_BUILD_D1_APP "Link the minimal D1 PS4 boot app" OFF)
 if(UV_COMPILE_D1_FRONTEND OR UV_BUILD_D1_APP)
     add_library(uv_d1_objects OBJECT
         ps4/platform_ps4.c
-        ps4/frontend/ps4_main.c)
+        ps4/frontend/ps4_main.c
+        ps4/frontend/uv_videoout.c)
     target_include_directories(uv_d1_objects PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4/frontend
         ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
         ${PS4_KIT_DIR}/runtime)
     target_compile_options(uv_d1_objects PRIVATE
@@ -171,12 +173,15 @@ if(UV_COMPILE_SUBSYSTEMS)
     add_library(uv_ps4_subsystems OBJECT
         ps4/gpu/uv_vk_formats.c
         ps4/audio/uv_audio_ps4.c
+        ps4/audio/uv_vita_audio.c
         ps4/input/uv_pad_ps4.c
         ps4/input/uv_vita_input.c
+        ps4/frontend/uv_videoout.c
         ps4/frontend/uv_frontend_bridge.c)
     target_include_directories(uv_ps4_subsystems PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4/frontend
         ${PS4_KIT_DIR}/runtime
         ${UV_SDL3_INCLUDE})
     target_compile_options(uv_ps4_subsystems PRIVATE
@@ -196,12 +201,14 @@ if(UV_BUILD_E5_VK_PROBE_APP)
     add_executable(uv_e5_vk_probe
         ps4/platform_ps4.c
         ps4/frontend/ps4_main.c
+        ps4/frontend/uv_videoout.c
         ps4/gpu/uv_vk_formats.c
         ps4/gpu/uv_vk_probe.cpp
         ps4/gpu/uv_vk_shim.cpp)
     target_include_directories(uv_e5_vk_probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
+        ${CMAKE_CURRENT_SOURCE_DIR}/ps4/frontend
         ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
         ${PS4_KIT_DIR}/runtime
         ${PS4_KIT_DIR}/gpu

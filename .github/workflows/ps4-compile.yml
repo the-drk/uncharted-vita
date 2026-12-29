@@ -79,6 +79,22 @@ jobs:
             -o "$RUNNER_TEMP/uv-vita-input-test"
           "$RUNNER_TEMP/uv-vita-input-test"
 
+      - name: VideoOut scaling and bitmap text test (host)
+        run: |
+          set -eu
+          clang-21 -std=c11 -Wall -Wextra -Werror -I. \
+            ps4/frontend/uv_videoout.c tests/ps4/videoout_scale_test.c \
+            -o "$RUNNER_TEMP/uv-videoout-test"
+          "$RUNNER_TEMP/uv-videoout-test"
+
+      - name: Vita to PS4 AudioOut PCM converter test (host)
+        run: |
+          set -eu
+          clang-21 -std=c11 -Wall -Wextra -Werror -I. \
+            ps4/audio/uv_vita_audio.c tests/ps4/vita_audio_test.c -lm \
+            -o "$RUNNER_TEMP/uv-vita-audio-test"
+          "$RUNNER_TEMP/uv-vita-audio-test"
+
       - name: OpenOrbis SDK
         uses: ./.github/actions/openorbis
 

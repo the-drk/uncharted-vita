@@ -9,6 +9,7 @@ on:
       - UPSTREAMS.md
       - .github/workflows/ps4-mesa.yml
       - ps4/gpu/**
+      - ps4/frontend/**
   workflow_dispatch:
 
 permissions:
