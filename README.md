@@ -39,12 +39,12 @@ It is based on [abyssport](https://github.com/SickSartori/abyssport), which reco
 | D3/D4 `/data/uncharted-ps4/` layout & frontend bridge hooks | Implemented (`ps4/frontend/uv_frontend_bridge.c`) |
 | E1 software framebuffer scaling path (`960×544 → 1920×1080`) | Implemented (`window_present` in `uv_videoout.c`), host unit-tested |
 | E2/E3/E4 graphics audits & backend decision | **Complete** — thin `SDL_GPU`-on-Vulkan shim selected ([`docs/E4-GRAPHICS-DECISION.md`](docs/E4-GRAPHICS-DECISION.md)) |
-| E5 Vulkan shim (format tables, device, cmdbuf, fences, resources, copies, blit, 4-set descriptors + UBO ring, render passes, pipelines, draws + `SDL_GPU*` C shim) | Compiles & links against Mesa 26.0.8 + `libvulkan_radeon.a`; `UVIT00003` PKG built |
+| E5 Vulkan shim (format tables, device, cmdbuf, fences, resources, copies, blit, multi-pool 4-set descriptors + UBO ring, render passes, pipelines, draws + `SDL_GPU*` C shim) | **RADV probe verified on PS4** (`UVIT00003`: Mesa 26.0.8 / Liverpool `1.3.335`, all 16 E2 formats confirmed); draw path pending game code |
 | F1 AudioOut 48 kHz stereo float sink, Vita S16 PCM converter/resampler & `LibAtrac9` | Implemented (`ps4/audio/uv_audio_ps4.{h,c}`, `uv_vita_audio.{h,c}`, `third_party/libatrac9/`), host unit-tested |
-| G1/G2/G3 DualShock 4 pad, front/rear touch & gyro/accel motion bridge | Implemented (`ps4/input/uv_pad_ps4.{h,c}`, `uv_vita_input.{h,c}`, `uv_vita_motion.{h,c}`), host unit-tested |
+| G1/G2/G3 DualShock 4 pad, front/rear touch & gyro/accel motion bridge | Implemented (`ps4/input/uv_pad_ps4.{h,c}`, `uv_vita_input.{h,c}`, `uv_vita_motion.{h,c}`); **DS4 open/poll verified on PS4** (`pad connected=1`) |
 | H2/H4 video decode status, camera & minimal non-GPU SDL3 stubs | Documented ([`docs/H2-VIDEO-STATUS.md`](docs/H2-VIDEO-STATUS.md)); stubs in `ps4/frontend/uv_sdl_stubs.c` |
 | Host unit tests (signal ABI, Vulkan format table, DS4→Vita input, DS4 motion, VideoOut scale/text, AudioOut PCM) | **Passing** in CI (`-Wall -Wextra -Werror`) |
-| M1 full-runtime link target (`uv_m1_runtime` / `UVIT00004`) | **Passing** (linked, `create-fself` `segments OK`, 28 MiB PKG built); **console validation pending** |
+| M1 full-runtime link target (`uv_m1_runtime` / `UVIT00004`) | **Verified on PS4** (4 GiB arena `0x1010010000`, `pad=1`, E5 shim `uboAlign=4`, VideoOut slots `12..13`, clean `exit(0)`) |
 | A4 local game-data build (`scripts/build-local.sh` + `ps4/frontend/uv_app_entry.c`) | Ready for player-supplied recompiler output (`UV_RECOMP_DIR`) + `eboot.img`/`entry.txt` |
 | C1–C3 generated game code & full app link | Blocked on local Vita dump |
 | First rendered frame / gameplay | Not yet achieved |

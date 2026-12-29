@@ -63,4 +63,15 @@ Combining [E2-SDL-GPU-AUDIT.md](E2-SDL-GPU-AUDIT.md) and this audit:
   - No need to port SDL3's video/WSI driver stack to PS4.
   - Direct control over the `D24_UNORM_S8_UINT` → `D32_SFLOAT_S8_UINT` policy, unified-memory transfer buffers, single-queue synchronization, and `/data/uncharted-ps4/cache` pipeline caching.
   - Reuses `ps4-kit`'s already-tested `ps4_vk_wsi.cpp` and `libvulkan_radeon.a` build.
-- **Not yet verified on hardware:** actual `vkGetPhysicalDeviceFormatProperties` and `vkGetPhysicalDeviceLimits` dump from Liverpool should be recorded during the first E5 bring-up app run.
+
+## Hardware-verified E5 probe (`UVIT00003`, Dec 29 2026)
+
+From real PS4 `boot-trace.log` (`ps4kit/wsi: vkCreateInstance = 0`, 66 ms init):
+- **Device:** `AMD Liverpool (PS4) (RADV BONAIRE)`, `vendor=0x1002`, `device=0x9920`, `api=1.3.335`, `driver=0x6800008` (Mesa 26.0.8)
+- **Limits:** `maxPushConstantsSize=256`, `maxStorageBufferRange=8388606`, `maxSampledImages=8388606`, `maxImageDimension2D=16384`, `minStorageBufferOffsetAlignment=4`
+- **Threads / memory:** 7 cores (`0x7f`), 2048 KiB default stack, `421 MiB` flexible memory available (`dlmalloc` placed 256 MiB at `0x1000004000`); RADV used `2 MiB` direct memory at `phys=0x0`, VideoOut mapped at `phys=0x200000` (`0x200200000`), exited cleanly with `exit(0)`.
+- **Confirmed format properties (`optimalTilingFeatures`):**
+  - `D24_UNORM_S8_UINT` (`vk=129`): `0x00000000` — **unsupported**, confirming the D24S8 → D32S8 redirect.
+  - `D32_FLOAT_S8_UINT` (`vk=130`): `0x0000d601` — sampled, linear filter, depth/stencil attachment, `BLIT_SRC`, `TRANSFER_SRC`, `TRANSFER_DST`. Note: `BLIT_DST` (`0x0800`) is **not** set; use `vkCmdCopyImage` rather than `vkCmdBlitImage` when writing into a depth/stencil texture.
+  - `R8G8B8A8_SNORM` (`vk=38`), `R32G32B32A32_FLOAT` (`vk=109`), and all other color formats: `0x0000dd83`+ (`R8_UNORM` `0x0001dd83`, `R32_FLOAT` `0x0001dd87`, `R8G8B8A8_SRGB` `0x0000dd81`) — linear filtering, color attachment, blend, and blit src/dst all supported.
+  - `BC1..BC4` (`vk=133,135,137,139`): `0x0001d401` — sampled, linear filter, `BLIT_SRC`, `TRANSFER_SRC`, `TRANSFER_DST`, minmax filter.
