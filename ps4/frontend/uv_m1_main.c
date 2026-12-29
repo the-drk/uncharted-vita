@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -47,6 +48,8 @@ int main(void) {
     uv_mkdir_p(UV_DATA_ROOT "/saves");
     uv_mkdir_p(UV_DATA_ROOT "/cache");
     uv_mkdir_p(UV_DATA_ROOT "/logs");
+    setenv("RECOMP_FS", UV_DATA_ROOT "/game", 0);
+    setenv("RECOMP_SAVEDATA", UV_DATA_ROOT "/saves", 0);
 
     /* Verify 4 GiB guest arena reservation through platform_ps4.c. */
     recomp_mem = (uint8_t *)plat_reserve(1ull << 32);

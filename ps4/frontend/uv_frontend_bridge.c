@@ -11,11 +11,8 @@
 
 #include "ps4_kit_diag.h"
 
-/* ---------------------------------------------------------------- D3 paths */
-
-const char *recomp_savedata_dir(void) {
-    return "/data/uncharted-ps4/saves";
-}
+/* D3 paths: src/core/apputil.c owns recomp_savedata_dir() and honors
+ * RECOMP_SAVEDATA (/data/uncharted-ps4/saves) and RECOMP_FS (/data/uncharted-ps4/game). */
 
 /* ---------------------------------------------------------------- window hooks */
 

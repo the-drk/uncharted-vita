@@ -168,8 +168,9 @@ jobs:
           {
             echo "## M1 full-runtime link check"
             echo "ninja exit: ${m1_rc}"
+            ls -lh build-e5/uv_m1_runtime_eboot/eboot.bin 2>&1 || true
             echo '```'
-            grep -E "undefined symbol:|duplicate symbol:|missing module" m1-link.log | sort -u | head -200 || true
+            grep -E "undefined symbol:|duplicate symbol:|missing module|Failed to build FSELF" m1-link.log | sort -u | head -200 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -f build-e5/uv_m1_runtime_eboot/eboot.bin ]; then
