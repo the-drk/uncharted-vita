@@ -161,21 +161,13 @@ jobs:
           mkdir -p out
           scripts/package-probe.sh build-e5/uv_e5_vk_probe_eboot/eboot.bin UVIT00003 "UV E5 VK Probe" 00.01 UVE5VKPROBE out
 
-          set +e
-          ninja -C build-e5 uv_m1_runtime uv_m1_runtime_eboot > m1-link.log 2>&1
-          m1_rc=$?
-          set -e
+          ninja -C build-e5 uv_m1_runtime uv_m1_runtime_eboot 2>&1 | tee m1-link.log
+          test -f build-e5/uv_m1_runtime_eboot/eboot.bin
           {
             echo "## M1 full-runtime link check"
-            echo "ninja exit: ${m1_rc}"
-            ls -lh build-e5/uv_m1_runtime_eboot/eboot.bin 2>&1 || true
-            echo '```'
-            grep -E "undefined symbol:|duplicate symbol:|missing module|Failed to build FSELF" m1-link.log | sort -u | head -200 || true
-            echo '```'
+            ls -lh build-e5/uv_m1_runtime_eboot/eboot.bin
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ -f build-e5/uv_m1_runtime_eboot/eboot.bin ]; then
-            scripts/package-probe.sh build-e5/uv_m1_runtime_eboot/eboot.bin UVIT00004 "UV M1 Runtime" 00.01 UVM1RUNTIME out
-          fi
+          scripts/package-probe.sh build-e5/uv_m1_runtime_eboot/eboot.bin UVIT00004 "UV M1 Runtime" 00.01 UVM1RUNTIME out
           ls -lh out/*.pkg
 
       - name: Upload E5 Vulkan probe and M1 runtime artifacts

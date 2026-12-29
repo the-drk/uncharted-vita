@@ -182,6 +182,7 @@ if(UV_COMPILE_SUBSYSTEMS)
         ps4/input/uv_pad_ps4.c
         ps4/input/uv_vita_input.c
         ps4/input/uv_vita_motion.c
+        ps4/frontend/uv_app_entry.c
         ps4/frontend/uv_videoout.c
         ps4/frontend/uv_frontend_bridge.c
         ps4/frontend/uv_sdl_stubs.c)
@@ -303,8 +304,42 @@ endif()
 
 option(UV_BUILD_APP "Link the app (needs the PS4 sysroot, Mesa and the frontend)" OFF)
 if(UV_BUILD_APP)
+    set(_uv_app_runtime_srcs ${UV_RUNTIME_SOURCES})
+    list(REMOVE_ITEM _uv_app_runtime_srcs "${CMAKE_CURRENT_SOURCE_DIR}/src/core/main.c")
+    add_library(uv_app_core_main OBJECT src/core/main.c)
+    target_include_directories(uv_app_core_main PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
+        ${UV_SDL3_INCLUDE} ${UV_ZLIB_INCLUDE})
+    target_compile_options(uv_app_core_main PRIVATE
+        -nostdinc
+        "-isystem${UV_PS4_SYSROOT}/libc-overlay"
+        "-isystem${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+        "-isystem${_uv_openorbis}/include"
+        "-isystem${_uv_resource}/include"
+        -ffp-contract=off -march=btver2)
+    target_compile_definitions(uv_app_core_main PRIVATE
+        _POSIX_THREAD_SAFE_FUNCTIONS
+        main=uv_runtime_main)
+
+    add_library(uv_app_runtime_objs OBJECT ${_uv_app_runtime_srcs} ${UV_PS4_SOURCES} ${UV_GAME_SOURCES})
+    target_include_directories(uv_app_runtime_objs PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        src src/recomp src/platform src/core src/gfx src/debug src/audio src/input src/media src/game src/ui
+        ${UV_SDL3_INCLUDE} ${UV_ZLIB_INCLUDE})
+    target_compile_options(uv_app_runtime_objs PRIVATE
+        -nostdinc
+        "-isystem${UV_PS4_SYSROOT}/libc-overlay"
+        "-isystem${CMAKE_CURRENT_SOURCE_DIR}/ps4/libc-overlay"
+        "-isystem${_uv_openorbis}/include"
+        "-isystem${_uv_resource}/include"
+        -ffp-contract=off -march=btver2)
+    target_compile_definitions(uv_app_runtime_objs PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
+
     add_executable(uncharted_vita
-        $<TARGET_OBJECTS:uv_runtime>
+        $<TARGET_OBJECTS:uv_app_runtime_objs>
+        $<TARGET_OBJECTS:uv_app_core_main>
+        ps4/frontend/uv_app_entry.c
         ps4/frontend/uv_videoout.c
         ps4/frontend/uv_frontend_bridge.c
         ps4/frontend/uv_sdl_stubs.c
@@ -320,11 +355,13 @@ if(UV_BUILD_APP)
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4
         ${CMAKE_CURRENT_SOURCE_DIR}/ps4/frontend
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
         ${PS4_KIT_DIR}/runtime
         ${PS4_KIT_DIR}/gpu
         ${PS4_MESA_SRC}/include
         ${UV_SDL3_INCLUDE}
         ${UV_ZLIB_INCLUDE})
+    target_compile_definitions(uncharted_vita PRIVATE _POSIX_THREAD_SAFE_FUNCTIONS)
     set_source_files_properties(ps4/gpu/uv_vk_shim.cpp PROPERTIES COMPILE_OPTIONS "-std=c++20")
     target_link_libraries(uncharted_vita PRIVATE -lSceAudioOut -lScePad -lSceUserService -lSceVideoOut)
     ps4_kit_link_mesa(uncharted_vita)

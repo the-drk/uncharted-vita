@@ -44,8 +44,8 @@ It is based on [abyssport](https://github.com/SickSartori/abyssport), which reco
 | G1/G2/G3 DualShock 4 pad, front/rear touch & gyro/accel motion bridge | Implemented (`ps4/input/uv_pad_ps4.{h,c}`, `uv_vita_input.{h,c}`, `uv_vita_motion.{h,c}`), host unit-tested |
 | H2/H4 video decode status, camera & minimal non-GPU SDL3 stubs | Documented ([`docs/H2-VIDEO-STATUS.md`](docs/H2-VIDEO-STATUS.md)); stubs in `ps4/frontend/uv_sdl_stubs.c` |
 | Host unit tests (signal ABI, Vulkan format table, DS4→Vita input, DS4 motion, VideoOut scale/text, AudioOut PCM) | **Passing** in CI (`-Wall -Wextra -Werror`) |
-| M1 full-runtime link target (`uv_m1_runtime` / `UVIT00004`) | Wired in CI (`ps4-mesa.yml`); verifying link & `create-fself` |
-| A4 local game-data build script (`scripts/build-local.sh`) | Ready for player-supplied recompiler output (`UV_RECOMP_DIR`) |
+| M1 full-runtime link target (`uv_m1_runtime` / `UVIT00004`) | **Passing** (linked, `create-fself` `segments OK`, 28 MiB PKG built); **console validation pending** |
+| A4 local game-data build (`scripts/build-local.sh` + `ps4/frontend/uv_app_entry.c`) | Ready for player-supplied recompiler output (`UV_RECOMP_DIR`) + `eboot.img`/`entry.txt` |
 | C1–C3 generated game code & full app link | Blocked on local Vita dump |
 | First rendered frame / gameplay | Not yet achieved |
 
